@@ -77,9 +77,8 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
   // Subscriber top-up discount (2026-08-26): whether *this member* is
   // eligible in principle — a founding member's own 20% discount already
   // wins over this 10% one at checkout (/api/checkout), so it shouldn't
-  // be previewed for them too. Founding Member's own discount isn't
-  // previewed here either (pre-existing gap, not this change's job to
-  // fix). Per-item eligibility (pkg.networkEligible — excludes PT/Recovery
+  // be previewed for them too. Founding Member pricing is previewed per
+  // pack via src/lib/pricing.ts (2026-12-05). Per-item eligibility (pkg.networkEligible — excludes PT/Recovery
   // packs) is checked in BuyCreditsList itself, not here.
   const isSubscriber = !member.founding_member && membership !== null;
 
@@ -101,6 +100,7 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
             <BuyCreditsList
               packages={creditPackages.map((pkg) => ({ ...pkg, alreadyClaimed: claimedItemIds.has(pkg.id) }))}
               isSubscriber={isSubscriber}
+              foundingMember={member.founding_member}
               gym={gym === member.gym ? undefined : gym}
             />
           </div>

@@ -6,6 +6,7 @@ import { getGymStripeContext, paymentsBlockedForGym, PAYMENTS_NOT_OPEN_MESSAGE }
 import { getMembershipTierById } from "@/lib/data/catalog";
 import { findApplicablePromoCode, redeemPromoCode, applyDiscount } from "@/lib/data/promo-codes";
 import { checkoutMembershipSchema } from "@/lib/validation/checkout-membership";
+import { membershipPriceFor } from "@/lib/pricing";
 
 export async function POST(request: NextRequest) {
   const session = await createSessionClient();
@@ -87,7 +88,9 @@ export async function POST(request: NextRequest) {
   // (every renewal, not just the first payment) — simplest behaviour,
   // matching how the Founding Member PAYG discount already works; revisit
   // if a first-payment-only promo is ever actually needed.
-  let priceGBP = tier.priceGBP;
+  // Founding price applies only where the gym set one on this tier (0111);
+  // a promo code below is applied to the full price instead and wins.
+  let priceGBP = membershipPriceFor(tier, { foundingMember: member.founding_member });
   if (parsed.data.promoCode) {
     const promoCode = await findApplicablePromoCode(member.gym, parsed.data.promoCode, tier.catalogItemId);
     if (!promoCode) {

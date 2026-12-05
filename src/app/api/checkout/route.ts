@@ -7,6 +7,7 @@ import { getCreditPackageById, hasMemberClaimedItem } from "@/lib/data/catalog";
 import { findApplicablePromoCode, redeemPromoCode, applyDiscount } from "@/lib/data/promo-codes";
 import { checkoutSchema } from "@/lib/validation/checkout";
 import { GYM_NAMES } from "@/lib/gym";
+import { packPriceFor } from "@/lib/pricing";
 
 function isGymName(value: string): value is (typeof GYM_NAMES)[number] {
   return (GYM_NAMES as readonly string[]).includes(value);
@@ -86,12 +87,10 @@ export async function POST(request: NextRequest) {
   // discount on everything.
   // Claimed atomically now (before payment) via redeem_promo_code() — see
   // podHq's 0044_promo_codes.sql for the accepted abandoned-checkout tradeoff.
-  let priceGBP = pkg.priceGBP;
-  if (member.founding_member) {
-    priceGBP = pkg.priceGBP * 0.8;
-  } else if (pkg.networkEligible && (await getActiveMembership(member.id))) {
-    priceGBP = pkg.priceGBP * 0.9;
-  }
+  let priceGBP = packPriceFor(pkg, {
+    foundingMember: member.founding_member,
+    hasMembership: !member.founding_member && pkg.networkEligible ? (await getActiveMembership(member.id)) !== null : false,
+  });
   if (parsed.data.promoCode) {
     const promoCode = await findApplicablePromoCode(gym, parsed.data.promoCode, pkg.catalogItemId);
     if (!promoCode) {
@@ -142,6 +141,10 @@ export async function POST(request: NextRequest) {
         packageId: pkg.id,
         creditType: pkg.creditType,
         networkEligible: String(pkg.networkEligible),
+        // Combo packs only: the webhook grants this second credit too.
+        ...(pkg.creditsSecondary && pkg.creditTypeSecondary
+          ? { creditsSecondary: String(pkg.creditsSecondary), creditTypeSecondary: pkg.creditTypeSecondary }
+          : {}),
       },
       success_url: `${origin}${bookRedirect}${bookRedirect.includes("?") ? "&" : "?"}purchase=success`,
       cancel_url: `${origin}/buy-credits?purchase=cancelled${gym !== member.gym ? `&gym=${encodeURIComponent(gym)}` : ""}`,

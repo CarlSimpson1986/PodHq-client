@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { MembershipTier } from "@/lib/membership-tiers";
+import { membershipPriceFor } from "@/lib/pricing";
 
 // Derived, not stored — same categorization podHq's Setup catalog table
 // uses (src/components/setup/catalog-view.tsx). Combo tiers (secondary
@@ -17,9 +18,12 @@ function categoryFor(tier: MembershipTier): (typeof CATEGORY_ORDER)[number] {
 export function BuyMembershipList({
   tiers,
   currentTierId,
+  foundingMember = false,
   guest = false,
 }: {
   tiers: MembershipTier[];
+  // Shows the tier's founding price where one is set (src/lib/pricing.ts).
+  foundingMember?: boolean;
   currentTierId: string | null;
   // Signed-out browsing (Apple guideline 5.1.1(v)) — prices only, with a
   // sign-in link in place of Subscribe; no promo code or booking link.
@@ -101,10 +105,18 @@ export function BuyMembershipList({
           <div key={tier.id} className="flex items-center justify-between rounded-xl border border-card-light-border p-5">
             <div>
               <p className="text-base font-semibold">{tier.name}</p>
-              <p className="mt-1 text-xl font-semibold tabular-nums text-card-light-foreground">
-                £{tier.priceGBP.toFixed(2)}
-                <span className="text-sm font-normal text-card-light-muted"> / month</span>
-              </p>
+              {(() => {
+                const price = membershipPriceFor(tier, { foundingMember });
+                return (
+                  <p className="mt-1 flex items-baseline gap-2 text-xl font-semibold tabular-nums text-card-light-foreground">
+                    {price < tier.priceGBP && <span className="text-sm font-normal text-card-light-muted line-through">£{tier.priceGBP.toFixed(2)}</span>}
+                    <span>
+                      £{price.toFixed(2)}
+                      <span className="text-sm font-normal text-card-light-muted"> / month</span>
+                    </span>
+                  </p>
+                );
+              })()}
               <p className="text-sm text-card-light-muted">{tier.label}</p>
             </div>
             {guest ? (

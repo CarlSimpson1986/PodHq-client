@@ -60,7 +60,7 @@ export default async function BuyMembershipPage({ searchParams }: { searchParams
       <PageHero title="Buy membership" subtitle="A monthly credit allowance, billed automatically." icon={IdCardIcon} iconHref="/profile" />
       <div className="flex-1 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md card-light p-6">
-          <BuyMembershipList tiers={membershipTiers} currentTierId={activeMembership?.tier_id ?? null} />
+          <BuyMembershipList tiers={membershipTiers} currentTierId={activeMembership?.tier_id ?? null} foundingMember={member.founding_member} />
         </div>
       </div>
     </main>

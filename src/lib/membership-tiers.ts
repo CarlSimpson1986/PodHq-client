@@ -14,4 +14,6 @@ export interface MembershipTier {
   creditsPerPeriodSecondary: number | null;
   creditTypeSecondary: string | null;
   priceGBP: number;
+  // Founding Member price; null = no founding discount (Hove's rule). podHq 0111.
+  foundingPriceGBP: number | null;
 }

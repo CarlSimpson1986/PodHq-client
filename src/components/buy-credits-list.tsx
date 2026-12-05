@@ -3,15 +3,18 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { CreditPackage } from "@/lib/credit-packages";
+import { packPriceFor } from "@/lib/pricing";
 
 type PackageWithClaimStatus = CreditPackage & { alreadyClaimed: boolean };
 
 export function BuyCreditsList({
   packages,
   isSubscriber,
+  foundingMember = false,
   gym,
   guest = false,
 }: {
+  foundingMember?: boolean;
   packages: PackageWithClaimStatus[];
   // Whether *this member* is eligible in principle (active membership,
   // not a founding member) — whether a given pack actually gets the
@@ -81,7 +84,10 @@ export function BuyCreditsList({
       )}
       {error && <p className="text-sm text-danger">{error}</p>}
       {packages.map((pkg) => {
-        const discounted = isSubscriber && pkg.networkEligible;
+        // Same rule as /api/checkout (src/lib/pricing.ts), so the price
+        // shown is the price charged, founding members included.
+        const price = packPriceFor(pkg, { foundingMember, hasMembership: isSubscriber });
+        const discounted = price < pkg.priceGBP;
         return (
           <div key={pkg.id} className="flex items-center justify-between rounded-xl border border-card-light-border p-5">
             <div>
@@ -95,7 +101,7 @@ export function BuyCreditsList({
                 <p className="mt-1 flex items-baseline gap-2">
                   <span className="text-sm text-card-light-muted line-through">£{pkg.priceGBP.toFixed(2)}</span>
                   <span className="text-xl font-semibold tabular-nums text-card-light-foreground">
-                    £{(pkg.priceGBP * 0.9).toFixed(2)}
+                    £{price.toFixed(2)}
                   </span>
                 </p>
               ) : (

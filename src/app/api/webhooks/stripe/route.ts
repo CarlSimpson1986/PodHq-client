@@ -231,6 +231,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: "error", message: "Could not record purchase." }, { status: 500 });
     }
 
+    const secondaryFailure = await grantSecondaryPurchaseCredit(
+      memberId,
+      checkoutSession.metadata ?? {},
+      event.id,
+      resolvePaymentIntentId(checkoutSession.payment_intent)
+    );
+    if (secondaryFailure) return secondaryFailure;
+
     // Only email on a fresh insert — a retried delivery already got its
     // receipt the first time.
     if (!error) {
@@ -313,6 +321,9 @@ export async function POST(request: NextRequest) {
         console.error("[stripe-webhook] failed to record staff saved-card purchase", { error: error.message });
         return NextResponse.json({ status: "error", message: "Could not record purchase." }, { status: 500 });
       }
+
+      const secondaryFailure = await grantSecondaryPurchaseCredit(memberId, paymentIntent.metadata ?? {}, event.id, paymentIntent.id);
+      if (secondaryFailure) return secondaryFailure;
 
       if (!error) {
         const contact = await resolveMemberContact(memberId);
@@ -620,35 +631,43 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: "ok" });
     }
 
-    const { data: originalCredit, error: lookupError } = await admin
+    // Every credits row the payment created: one for an ordinary pack or
+    // membership payment, two for a combo (gym + recovery). This used
+    // .maybeSingle(), which errors on two rows, so a combo membership's
+    // refund failed and Stripe retried it forever (found 2026-12-05).
+    const { data: originalCredits, error: lookupError } = await admin
       .from("credits")
-      .select("member_id, amount, credit_type")
+      .select("id, member_id, amount, credit_type")
       .eq("stripe_payment_intent_id", paymentIntentId)
       .in("reason", ["purchase", "membership"])
-      .maybeSingle();
+      .order("id");
 
     if (lookupError) {
       console.error("[stripe-webhook] refund lookup failed", { error: lookupError.message });
       return NextResponse.json({ status: "error", message: "Could not record refund." }, { status: 500 });
     }
 
-    if (originalCredit) {
+    if (originalCredits && originalCredits.length > 0) {
       // stripe_event_id's unique constraint makes a redelivered event a
       // no-op here too — the original purchase row is never touched, so
       // reprocessing the same refund event would otherwise insert a
       // second negative row and double-claw-back the member's balance.
-      const { error } = await admin.from("credits").insert({
-        member_id: originalCredit.member_id,
-        amount: -originalCredit.amount,
-        reason: "refund",
-        credit_type: originalCredit.credit_type,
-        stripe_event_id: event.id,
-        stripe_payment_intent_id: paymentIntentId,
-      });
+      // Each reversal gets its own key: the first keeps event.id (as
+      // before), later ones a numbered suffix.
+      for (const [index, originalCredit] of originalCredits.entries()) {
+        const { error } = await admin.from("credits").insert({
+          member_id: originalCredit.member_id,
+          amount: -originalCredit.amount,
+          reason: "refund",
+          credit_type: originalCredit.credit_type,
+          stripe_event_id: index === 0 ? event.id : `${event.id}:${index}`,
+          stripe_payment_intent_id: paymentIntentId,
+        });
 
-      if (error && error.code !== "23505") {
-        console.error("[stripe-webhook] failed to record refund", { error: error.message });
-        return NextResponse.json({ status: "error", message: "Could not record refund." }, { status: 500 });
+        if (error && error.code !== "23505") {
+          console.error("[stripe-webhook] failed to record refund", { error: error.message });
+          return NextResponse.json({ status: "error", message: "Could not record refund." }, { status: 500 });
+        }
       }
 
       return NextResponse.json({ status: "ok" });
@@ -745,6 +764,40 @@ async function resolvePurchaseCreditType(memberId: number, baseCreditType: strin
   if (!networkEligible) return baseCreditType;
   const membership = await getActiveMembership(memberId);
   return membership ? networkCreditType(baseCreditType) : baseCreditType;
+}
+
+// Combo packs (podHq 0111, e.g. Croydon's Gym + Recovery) carry a second
+// credit grant in their metadata. Same `:secondary` idempotency key as
+// combo memberships above: the primary insert already holds event.id
+// under the unique constraint. Runs even when the primary insert was a
+// redelivery no-op, so a failed secondary grant is retried by Stripe.
+// Returns an error response to send back, or null when there's nothing
+// to do or it worked.
+async function grantSecondaryPurchaseCredit(
+  memberId: number,
+  metadata: Stripe.Metadata,
+  eventId: string,
+  paymentIntentId: string | null
+): Promise<NextResponse | null> {
+  const amount = Number(metadata.creditsSecondary);
+  const creditType = metadata.creditTypeSecondary;
+  if (!amount || !creditType) return null;
+
+  const admin = createAdminClient();
+  const { error } = await admin.from("credits").insert({
+    member_id: memberId,
+    amount,
+    reason: "purchase",
+    catalog_item_id: metadata.packageId ?? null,
+    credit_type: creditType,
+    stripe_event_id: `${eventId}:secondary`,
+    stripe_payment_intent_id: paymentIntentId,
+  });
+  if (error && error.code !== "23505") {
+    console.error("[stripe-webhook] failed to grant secondary purchase credit", { error: error.message });
+    return NextResponse.json({ status: "error", message: "Could not record purchase." }, { status: 500 });
+  }
+  return null;
 }
 
 function resolvePaymentMethodId(value: string | Stripe.PaymentMethod | null | undefined): string | null {

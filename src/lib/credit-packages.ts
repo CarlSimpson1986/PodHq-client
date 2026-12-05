@@ -19,4 +19,10 @@ export interface CreditPackage {
   // trainer/gym (PT packs) or already its own separate credit type
   // (Recovery Room). See podHq's 0065_catalog_network_eligible.sql.
   networkEligible: boolean;
+  // Combo packs (e.g. Croydon's Gym + Recovery): a second credit grant
+  // from the same purchase. Null for an ordinary pack. podHq 0042/0111.
+  creditsSecondary: number | null;
+  creditTypeSecondary: string | null;
+  // Founding Member price for this pack; null = legacy 20% off. podHq 0111.
+  foundingPriceGBP: number | null;
 }
