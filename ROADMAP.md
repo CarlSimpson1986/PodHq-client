@@ -16,7 +16,7 @@ dropdown — see the archive below for the pilot-era stage detail.
 **Older history has been split into numbered archive files** —
 `ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-76.md`, covering the pilot
 mechanism proof (2026-08-05) through PDK auto-link (2026-09-23) plus the
-Apple account-deletion link (2026-10-01) and Play Store launch (2026-10-03) —
+Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04) —
 all split out to keep this file within Claude Code's ~15,000-character
 `@`-import limit. Archives aren't always the strictly oldest material —
 the split point is "what's finished and stable" as much as "what's
@@ -35,10 +35,6 @@ paragraph.
 **Facebook ads — parked.** Replace campaign CSV downloads with Meta's Marketing API (free). Franchisees run their own ad accounts, so the agreed design is a "Connect Facebook" button on podHQ `/setup` (Facebook Login for Business, non-expiring token), not pasted keys. Needs Meta business verification + App Review on Carl's side first.
 
 **Also this session (podHQ, see its `ROADMAP_HISTORY.md` #68):** Kisi + PDK door entries cached monthly into `door_entries` (backfilled to each site's install date, Aylesbury Jan 2023), `/door-traffic` page, and an anon-callable `delete_member_cascade` locked down (`0104`). Step 2 there is turning door entries into `attendance` rows to replace GymFlow's CSV for door-connected gyms.
-
-## Two-door unlock for Hove (PDK live) — 2026-10-04
-
-Hove's PDK went live with three readers: main entrance, gym, recovery room. A Hove booking now shows two always-visible buttons, "Open main door" and "Open <room> door", both on the booking's normal unlock window (5 min before → slot end + 5). Carl chose two buttons over one that advances after a tap — at an unmanned site the member just taps the door they're standing at. `/api/unlock` takes `door: "entrance" | "room"` (default `room`; `entrance` needs `provider_config.entranceDeviceId`, set by podHq `0105`); main-door taps log as `main door: …` and don't start the session timer or jump to the workout. Single-door gyms unchanged. Also fixed: Home and `/bookings` now load a cross-gym booking's own resource, not just the home gym's. Verified locally (no doors tapped) incl. gym + recovery overlap; **live unlock at Hove still to do.** Full write-up: podHq `ROADMAP_HISTORY.md` #69.
 
 ## Lead nurture: consent box + Brevo sync — 2026-10-04
 
