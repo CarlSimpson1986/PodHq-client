@@ -14,8 +14,9 @@ deploy. Started as an Aylesbury Berryfields-only pilot (decided
 dropdown — see the archive below for the pilot-era stage detail.
 
 **Older history has been split into numbered archive files** —
-`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-75.md`, covering the pilot
-mechanism proof (2026-08-05) through PDK auto-link (2026-09-23) —
+`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-76.md`, covering the pilot
+mechanism proof (2026-08-05) through PDK auto-link (2026-09-23) plus the
+Apple account-deletion link (2026-10-01) and Play Store launch (2026-10-03) —
 all split out to keep this file within Claude Code's ~15,000-character
 `@`-import limit. Archives aren't always the strictly oldest material —
 the split point is "what's finished and stable" as much as "what's
@@ -24,7 +25,7 @@ Reference-only, not auto-loaded by CLAUDE.md; check them for full build
 history, or `git log` on this file for exact split points. Active
 content here starts at "Planned (not built): Wellhub" (2026-09-25). If
 this file grows too large again, split it the same way: move the most
-clearly finished section into `ROADMAP-ARCHIVE-76.md`, update this
+clearly finished section into `ROADMAP-ARCHIVE-77.md`, update this
 paragraph.
 
 ## Planned (not built): Wellhub check-in enforcement, Facebook ads sync — 2026-09-25
@@ -34,20 +35,6 @@ paragraph.
 **Facebook ads — parked.** Replace campaign CSV downloads with Meta's Marketing API (free). Franchisees run their own ad accounts, so the agreed design is a "Connect Facebook" button on podHQ `/setup` (Facebook Login for Business, non-expiring token), not pasted keys. Needs Meta business verification + App Review on Carl's side first.
 
 **Also this session (podHQ, see its `ROADMAP_HISTORY.md` #68):** Kisi + PDK door entries cached monthly into `door_entries` (backfilled to each site's install date, Aylesbury Jan 2023), `/door-traffic` page, and an anon-callable `delete_member_cascade` locked down (`0104`). Step 2 there is turning door entries into `attendance` rows to replace GymFlow's CSV for door-connected gyms.
-
-## In-app account deletion link for Apple review — 2026-10-01
-
-Apple re-rejected build 11 under 2.1 with only a generic "resubmit once adjustments are made" message, after Carl had already replied to the 2026-09-15 information request and resubmitted. Most likely cause (unconfirmed — Carl has asked Apple for specifics): their checklist requires the recording to show **account deletion**, and the app had no in-app path to it — `/delete-account` existed only as a public URL for Google Play. Added a "Delete account" link under Log Out on `/profile`, plus a "Back to profile" link on `/delete-account` (native shell has no browser back). Web-only, no native rebuild. Verified in local dev (Profile → Delete account → back); the request form itself wasn't submitted. **Outstanding:** wait for Apple's reply; then a fresh recording on the latest iOS (launch → sign up → login → paid flow → delete account), reply + Notes pointing at Profile → Delete account (and that PDK unlock is now live), resubmit.
-
-## Play Store live; 10-day trial, video loading, splash screens — 2026-10-03
-
-**My Fit Pod is live on Google Play** (Carl confirmed, after the 2026-09-17 icon-mismatch removal and resubmission).
-
-- **Premium trial 7 → 10 days** — `TRIAL_LENGTH_DAYS` in `trial-state.ts`, used by `coach-profile/route.ts`; all "7-day" UI copy updated. New trials only — members already mid-trial keep their existing `trial_expires_at`.
-- **"Today's pick" badge** (`block-workout-preview.tsx`) moved right, beside the chevron — inline after the title it wrapped flush-left on phones.
-- **Exercise videos** — new `exercise-video.tsx` (`ExerciseVideo`/`ExerciseYoutubeEmbed`/`PreloadExerciseVideo`): black backdrop + spinner until the first frame, used everywhere a technique clip plays; the workout flow preloads the next exercise's clip. Root cause of the slowness found in the files themselves: all 76 uploads are 1080×1920 at ~12 Mbps (7–12 MB each, 556 MB total) **and have the `moov` atom at the end**, so nothing can render until most of the file arrives. Re-encoded locally to 720p CRF 27 with `+faststart` (30 MB total, visually identical). **Not yet uploaded** — the bulk overwrite of the live `exercise-videos` bucket was blocked by the permission classifier; Carl to decide (permission rule, or re-upload via podHq's exercise-videos page). Future uploads via that page will have the same problem unless compressed first.
-- **Splash screens were still Capacitor's placeholder** (blue X on white) on both platforms — same miss as the icon incident. Replaced with the logo on black; Android 12+ `windowSplashScreenBackground` black; `backgroundColor: '#000000'` in `capacitor.config.ts` (a cold emulator launch showed several seconds of white WebView between splash and sign-in). Verified on the emulator: splash → black → sign-in. Android versionCode 9 / 1.0.8 — Carl built the signed bundle and **submitted to Play review 2026-10-03**. iOS splash changed in the repo but untested (no Mac) — check it on the next iOS build for the Apple re-recording.
-- Spinner verified in local dev by dispatching `loadeddata` (Chrome won't load media in the hidden automation window); real load speed needs checking on a phone once the compressed files are live. tsc/eslint/vitest (217) clean.
 
 ## Two-door unlock for Hove (PDK live) — 2026-10-04
 
@@ -76,3 +63,7 @@ Apple rejected build 13 (reviewed 12 Nov): the app required registering before b
 ## Revert + signed-out Gift Voucher — 2026-11-14
 
 `e93c17b` (code-review fixes) reverted by `1c23409` while the App Store review account failed to sign in — it still failed with the revert live, so the code wasn't the cause (App Store Connect password didn't match; Carl reset it via `reset-appstore-review-password.mjs` + a manual `password_reset_completed` row, then signed in). Re-apply `e93c17b` after Apple's review, on Carl's go-ahead. Apple's 12 Nov 5.1.1(v) screenshot showed the signed-in Shop with three products, so `/gift-voucher` is now public too (exact path in `PUBLIC_PATHS`; `/gift-voucher/success` and `/api/checkout-voucher` stay gated): the guest Shop lists all three, and `BuyVoucherForm guest` keeps the amount picker but swaps "Go to Checkout" for "Sign in to buy". Verified on local dev: signed-out fetches (shop/gift-voucher 200, success → /login), guest voucher page renders with Sign in to buy → /login, member voucher page still has Go to Checkout and the picker works (£100 → 10 credits). tsc/eslint clean. Premium tab checked: personal coaching, no price list — account-based, left gated.
+
+## Community: challenges + leaderboard hub — 2026-12-05
+
+Phase 1 of the challenges/rewards/community plan (scoping doc in Claude Docs, "My Fit Pod — Challenges, Rewards & Community: Scoping"). Official "most sessions" challenges are created in podHQ `/challenges`; tables `challenges` + `challenge_participants` (podHQ `0109`, applied live). Members see network-wide + home-gym challenges, join/leave, and get a progress bar + standings ("First L.", joining = consent). **Progress = successful `pod_access_events` unlocks, max one per UK day**, counted at read time (`src/lib/challenges.ts`, pure scoring + tie-break in `challenge-scoring.ts`, tested). New `/community` page (Challenges | Leaderboard tabs, `?tab=`), one centred Community card with live lines replaces the Challenges/Leaderboard cards on Home and `/dashboard` (tour anchors kept, wording updated); Profile has one Community row. `/challenges`, `/challenges/[id]`, `/leaderboard` still work. Verified in local dev: create (podHQ) → list → join → progress/standings → leave. **Not verified:** real progress ticking after an unlock, podHQ Edit/End now, owner-scoped view. Podhq's `0101` (`members.unlimited_access`) was found never applied live; the join route no longer depends on it. Next: Phase 2 friend challenges, Phase 3 points, Phase 4 challenge feeds.

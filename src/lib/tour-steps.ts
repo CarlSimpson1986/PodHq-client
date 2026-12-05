@@ -40,8 +40,8 @@ export const TOUR_STEPS: TourStep[] = [
     path: "/",
     element: "#tour-leaderboard",
     popover: {
-      title: "Leaderboard",
-      description: "See how you stack up against everyone else — sessions, streaks and steps, across every gym.",
+      title: "Community",
+      description: "Join challenges and see how you stack up on the leaderboards, across every gym.",
     },
   },
   {

@@ -20,7 +20,9 @@ import { MemberBottomNav } from "@/components/member-bottom-nav";
 import { WeekCalendarStrip } from "@/components/week-calendar-strip";
 import { RecoveryStatusCard } from "@/components/recovery-status-card";
 import { TrialBanner } from "@/components/trial-banner";
-import { TrophyIcon, DumbbellIcon, AppleIcon } from "@/components/icons";
+import { DumbbellIcon, AppleIcon } from "@/components/icons";
+import { CommunityCard } from "@/components/community-card";
+import { getCommunitySummary, type CommunitySummary } from "@/lib/community";
 import { WeeklyRecommendationCard } from "@/components/weekly-recommendation-card";
 import { MemberHabitCard } from "@/components/member-habit-card";
 import { DashboardCoachTour } from "@/components/dashboard-coach-tour";
@@ -73,6 +75,9 @@ export default async function DashboardPage() {
   let followThrough = null;
   let conversation: { role: "user" | "assistant"; content: string }[] = [];
   let showCoachWelcome = false;
+  const communitySummary: CommunitySummary | null = showFullDashboard
+    ? await getCommunitySummary(member.id, member.gym, member.leaderboard_opt_in)
+    : null;
 
   // Conversation + welcome load whenever a coach profile exists, not only
   // on the full dashboard (2026-09-02, Carl: "as soon as i hit start your
@@ -223,16 +228,7 @@ export default async function DashboardPage() {
 
               {coachProfile && <MemberHabitCard habit={currentHabit} streakWeeks={habitStreak} followThrough={followThrough} />}
 
-              <Link
-                id="tour-coach-leaderboard"
-                href="/leaderboard"
-                prefetch={false}
-                className="card-light flex flex-col items-center p-5 text-center"
-              >
-                <TrophyIcon className="h-6 w-6 text-card-light-foreground" />
-                <p className="mt-2 text-sm font-semibold">Leaderboard</p>
-                <p className="mt-1 text-sm text-card-light-muted">See how you stack up against everyone else — sessions, streaks and steps, every gym.</p>
-              </Link>
+              {communitySummary && <CommunityCard id="tour-coach-leaderboard" summary={communitySummary} />}
 
               {!coachProfile && (
                 <div className="card-light p-5 text-center">

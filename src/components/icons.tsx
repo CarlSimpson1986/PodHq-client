@@ -245,6 +245,16 @@ export function TrophyIcon({ className }: IconProps) {
   );
 }
 
+// Challenges card on the Dashboard: a finish flag.
+export function FlagIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className={className}>
+      <path d="M5 21V4" strokeLinecap="round" />
+      <path d="M5 4h11l-2 4 2 4H5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 // The /coach/health page (Health Centre) header + nav icon.
 export function HeartPulseIcon({ className }: IconProps) {
   return (

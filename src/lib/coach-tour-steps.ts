@@ -60,8 +60,8 @@ export const COACH_TOUR_STEPS: CoachTourStep[] = [
     path: "/dashboard",
     element: "#tour-coach-leaderboard",
     popover: {
-      title: "Leaderboard",
-      description: "See how you stack up against everyone else — sessions, streaks and steps, every gym.",
+      title: "Community",
+      description: "Join challenges and see how you stack up on the leaderboards, every gym.",
     },
   },
   {

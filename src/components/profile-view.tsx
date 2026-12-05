@@ -278,7 +278,7 @@ export function ProfileView({
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Activity</h2>
             <div className="card-light">
               <ListRow href="/health" label="Health" icon={HeartPulseIcon} />
-              <ListRow href="/leaderboard" label="Leaderboard" icon={TrophyIcon} />
+              <ListRow href="/community" label="Community" icon={TrophyIcon} />
             </div>
           </section>
 

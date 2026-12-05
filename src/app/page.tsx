@@ -23,7 +23,9 @@ import { getActiveHabits, getTodayProgress } from "@/lib/coach/daily-habits";
 import { getRecentCheckIns } from "@/lib/coach/check-ins";
 import { computeHabitStreak } from "@/lib/coach/habit-streak";
 import { computeHabitFollowThrough } from "@/lib/coach/habit-follow-through";
-import { TrophyIcon, UsersIcon, IdCardIcon, CalendarIcon } from "@/components/icons";
+import { UsersIcon, IdCardIcon, CalendarIcon } from "@/components/icons";
+import { CommunityCard } from "@/components/community-card";
+import { getCommunitySummary } from "@/lib/community";
 
 export default async function HomePage() {
   const session = await createSessionClient();
@@ -40,11 +42,12 @@ export default async function HomePage() {
     return <NoMemberProfile />;
   }
 
-  const [credits, membership, upcomingBooking, resources] = await Promise.all([
+  const [credits, membership, upcomingBooking, resources, communitySummary] = await Promise.all([
     getTotalCreditBalance(member.id),
     getActiveMembership(member.id),
     getNextUpcomingBooking(member.id),
     getPodResourcesForGym(member.gym),
+    getCommunitySummary(member.id, member.gym, member.leaderboard_opt_in),
   ]);
 
   // A cross-gym booking's resource isn't in the home gym's list — looked
@@ -131,16 +134,7 @@ export default async function HomePage() {
             )}
           </div>
 
-          <Link
-            id="tour-leaderboard"
-            href="/leaderboard"
-            prefetch={false}
-            className="card-light flex flex-col items-center p-5 text-center"
-          >
-            <TrophyIcon className="h-6 w-6 text-card-light-foreground" />
-            <p className="mt-2 text-base font-semibold">Leaderboard</p>
-            <p className="mt-1 text-sm text-card-light-muted">See how you stack up against everyone else — sessions, streaks and steps, every gym.</p>
-          </Link>
+          <CommunityCard id="tour-leaderboard" summary={communitySummary} />
 
           <Link
             id="tour-find-professional"
