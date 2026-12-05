@@ -217,7 +217,7 @@ export type JoinResult = "ok" | "not_found" | "finished";
 // No staff-account check is needed: pod_access_events rows are only
 // written by the member unlock route, always against a booking, so a
 // staff account that opens doors without booking never scores.
-// (Migration 0101's members.unlimited_access was never applied live.)
+// Staff use a normal account with credits (0101 unlimited_access was deleted).
 export async function joinChallenge(challengeId: number, memberId: number, memberGym: string): Promise<JoinResult> {
   const admin = createAdminClient();
   const { data: row, error } = await admin.from("challenges").select(SELECT).eq("id", challengeId).maybeSingle<ChallengeRow>();
