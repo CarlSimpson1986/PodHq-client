@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getMemberByAuthUserId } from "@/lib/data/member";
 import { joinWaitlistSchema } from "@/lib/validation/waitlist";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { isOpeningSoon } from "@/lib/gym";
 
 export async function POST(request: NextRequest) {
   const session = await createSessionClient();
@@ -51,6 +52,9 @@ export async function POST(request: NextRequest) {
     .maybeSingle();
   if (!resource) {
     return NextResponse.json({ status: "error", message: "Resource not found." }, { status: 404 });
+  }
+  if (isOpeningSoon(resource.gym)) {
+    return NextResponse.json({ status: "error", message: `${resource.gym} isn't open for bookings yet.` }, { status: 409 });
   }
 
   // Only a genuinely full slot can be waitlisted — a member with an open

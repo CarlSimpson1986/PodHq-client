@@ -11,7 +11,7 @@ import {
   getActiveReservationsForDate,
   getActiveMembership,
 } from "@/lib/data/member";
-import { GYM_NAMES } from "@/lib/gym";
+import { GYM_NAMES, isOpeningSoon } from "@/lib/gym";
 import { parseDateParam, formatDateParam } from "@/lib/booking-dates";
 import { BookingGrid } from "@/components/booking-grid";
 import { NoMemberProfile } from "@/components/no-member-profile";
@@ -96,6 +96,7 @@ export default async function BookPage({
         resources={resources}
         initialWaitlistSlots={waitlistSlots}
         reservations={reservations}
+        openingSoon={isOpeningSoon(viewGym)}
       />
     </main>
   );

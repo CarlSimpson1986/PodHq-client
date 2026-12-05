@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId } from "@/lib/data/member";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { getGymStripeContext } from "@/lib/data/stripe-config";
+import { getGymStripeContext, paymentsBlockedForGym, PAYMENTS_NOT_OPEN_MESSAGE } from "@/lib/data/stripe-config";
 import { checkoutVoucherSchema } from "@/lib/validation/gift-voucher";
 import { generateVoucherCode, creditsForVoucherAmount } from "@/lib/gift-voucher";
 
@@ -43,6 +43,11 @@ export async function POST(request: NextRequest) {
   const member = await getMemberByAuthUserId(user.id);
   if (!member) {
     return NextResponse.json({ status: "error", message: "No member profile found." }, { status: 403 });
+  }
+
+  // Opening-soon gym: pre-sales only through its own Stripe account.
+  if (await paymentsBlockedForGym(member.gym)) {
+    return NextResponse.json({ status: "error", message: PAYMENTS_NOT_OPEN_MESSAGE }, { status: 409 });
   }
 
   const code = generateVoucherCode();

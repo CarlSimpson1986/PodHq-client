@@ -11,6 +11,7 @@ export const GYM_NAMES = [
   "Basingstoke",
   "Berkhamsted",
   "Crewe",
+  "Croydon",
   "Fairford Leys",
   "Hackney",
   "Hove",
@@ -20,3 +21,16 @@ export const GYM_NAMES = [
 ] as const;
 
 export type GymName = (typeof GYM_NAMES)[number];
+
+// Gyms members can sign up to before opening day (2026-12-05: Croydon,
+// so socials can point at the app with no launch date set yet).
+// Members can join, browse and buy (pre-sales) but not book or
+// waitlist. Purchases only go through once the gym's own Stripe is
+// connected, so pre-sale money never lands on the platform account
+// (see paymentsBlockedForGym in src/lib/data/stripe-config.ts). On
+// opening day, remove the gym from this list and push.
+export const OPENING_SOON_GYMS: readonly GymName[] = ["Croydon"];
+
+export function isOpeningSoon(gym: string): boolean {
+  return (OPENING_SOON_GYMS as readonly string[]).includes(gym);
+}

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId, getActiveMembership } from "@/lib/data/member";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { getGymStripeContext } from "@/lib/data/stripe-config";
+import { getGymStripeContext, paymentsBlockedForGym, PAYMENTS_NOT_OPEN_MESSAGE } from "@/lib/data/stripe-config";
 import { getMembershipTierById } from "@/lib/data/catalog";
 import { findApplicablePromoCode, redeemPromoCode, applyDiscount } from "@/lib/data/promo-codes";
 import { checkoutMembershipSchema } from "@/lib/validation/checkout-membership";
@@ -37,6 +37,11 @@ export async function POST(request: NextRequest) {
   const member = await getMemberByAuthUserId(user.id);
   if (!member) {
     return NextResponse.json({ status: "error", message: "No member profile found." }, { status: 403 });
+  }
+
+  // Opening-soon gym: pre-sales only through its own Stripe account.
+  if (await paymentsBlockedForGym(member.gym)) {
+    return NextResponse.json({ status: "error", message: PAYMENTS_NOT_OPEN_MESSAGE }, { status: 409 });
   }
 
   const tier = await getMembershipTierById(member.gym, parsed.data.tierId);

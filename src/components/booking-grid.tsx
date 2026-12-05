@@ -64,6 +64,7 @@ export function BookingGrid({
   resources,
   initialWaitlistSlots,
   reservations,
+  openingSoon = false,
 }: {
   gym: string;
   homeGym: string;
@@ -78,6 +79,9 @@ export function BookingGrid({
   resources: PodResource[];
   initialWaitlistSlots: MemberWaitlistSlot[];
   reservations: ActiveReservation[];
+  // A gym members can sign up to before it opens (src/lib/gym.ts):
+  // the slots are replaced by an "opens soon" card; buying stays open.
+  openingSoon?: boolean;
 }) {
   const [bookings, setBookings] = useState(initialBookings);
   const [creditBalances, setCreditBalances] = useState(creditsByType);
@@ -384,6 +388,20 @@ export function BookingGrid({
         )}
       </div>
 
+      {openingSoon && (
+        <div className="flex-1 px-6 pb-24 pt-8">
+          <div className="mx-auto w-full max-w-md card-light space-y-2 p-6 text-center">
+            {purchaseSuccess && <p className="text-sm text-success">Payment received — credits added.</p>}
+            {membershipSuccess && <p className="text-sm text-success">Membership active — welcome aboard.</p>}
+            <p className="text-base font-semibold">{gym} opens soon</p>
+            <p className="text-sm text-card-light-muted">
+              Booking opens on launch day. You can already buy credits or a membership, and they&apos;ll be ready when the doors open.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!openingSoon && (
       <div className="flex-1 px-6 pb-24 pt-8">
         <div id="tour-book-slots" className="mx-auto w-full max-w-md card-light space-y-3 p-6">
           <p className="text-sm font-semibold text-card-light-muted">{formatDayHeading(selectedDayDate)}</p>
@@ -483,6 +501,7 @@ export function BookingGrid({
           })}
         </div>
       </div>
+      )}
       <PodAssistBubble />
       <TourContinuation path="/book" />
       <BottomNav />

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId, getActiveMembership } from "@/lib/data/member";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { getGymStripeContext } from "@/lib/data/stripe-config";
+import { getGymStripeContext, paymentsBlockedForGym, PAYMENTS_NOT_OPEN_MESSAGE } from "@/lib/data/stripe-config";
 import { getCreditPackageById, hasMemberClaimedItem } from "@/lib/data/catalog";
 import { findApplicablePromoCode, redeemPromoCode, applyDiscount } from "@/lib/data/promo-codes";
 import { checkoutSchema } from "@/lib/validation/checkout";
@@ -51,6 +51,12 @@ export async function POST(request: NextRequest) {
   // link to /buy-credits with no param behaves exactly as before this
   // change.
   const gym = parsed.data.gym && isGymName(parsed.data.gym) ? parsed.data.gym : member.gym;
+
+  // Before anything is claimed (promo codes are redeemed below): an
+  // opening-soon gym takes pre-sales only via its own Stripe account.
+  if (await paymentsBlockedForGym(gym)) {
+    return NextResponse.json({ status: "error", message: PAYMENTS_NOT_OPEN_MESSAGE }, { status: 409 });
+  }
 
   const pkg = await getCreditPackageById(gym, parsed.data.packageId);
   if (!pkg) {
