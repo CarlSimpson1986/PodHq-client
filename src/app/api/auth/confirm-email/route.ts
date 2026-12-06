@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSessionClient } from "@/lib/supabase/server";
 import { syncConsentedLeadToBrevo } from "@/lib/leads/brevo-lead";
+import { sendOpeningSoonWelcome } from "@/lib/notifications/opening-soon-welcome";
 
 /**
  * Confirms a new member's email from the signup email's token_hash link
@@ -29,6 +30,7 @@ export async function POST(request: NextRequest) {
   // Same first-confirmed-sign-in hook as complete-callback.
   if (data.user.email && data.user.email_confirmed_at) {
     await syncConsentedLeadToBrevo(data.user.id, data.user.email);
+    await sendOpeningSoonWelcome(data.user.id, data.user.email);
   }
 
   // Confirm only — the member signs in on the page this sends them to.

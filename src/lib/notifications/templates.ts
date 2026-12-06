@@ -329,3 +329,23 @@ export function trainingNudgeEmail(input: { memberName: string; gym: string; day
     `),
   };
 }
+
+// Sent once a member confirms their email at a gym that hasn't opened yet
+// (OPENING_SOON_GYMS). Croydon, 2026-12-06: no Brevo nurture list yet, so
+// this is the only thing a new signup hears back. Deliberately makes no
+// promise of a date, price or offer: none are fixed yet. Goes to every
+// confirmed signup at that gym, consent or not (Carl's call), so it stays
+// a plain account message with no marketing in it.
+export function openingSoonWelcomeEmail(input: { memberName: string; gym: string; appUrl: string }): EmailContent {
+  const firstName = input.memberName.trim().split(/\s+/)[0] || "there";
+  return {
+    subject: `You're signed up to My Fit Pod ${input.gym}`,
+    html: emailShell(`
+      <p>Hi ${escapeHtml(firstName)},</p>
+      <p>Thanks for signing up to <strong>My Fit Pod ${input.gym}</strong>. We're not open just yet, but your account is ready and waiting.</p>
+      <p>We'll email you as soon as booking opens, so you can grab your first session.</p>
+      <p>To get ahead, open the app and fill in your Access details (<strong>Profile &rarr; Access</strong>), so the door's ready for you on day one.</p>
+      ${ctaButton(input.appUrl, "Open the app")}
+    `),
+  };
+}

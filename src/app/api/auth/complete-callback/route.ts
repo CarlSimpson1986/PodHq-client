@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSessionClient } from "@/lib/supabase/server";
 import { syncConsentedLeadToBrevo } from "@/lib/leads/brevo-lead";
+import { sendOpeningSoonWelcome } from "@/lib/notifications/opening-soon-welcome";
 import { logAuthEvent } from "@/lib/audit";
 import { getRequestIp } from "@/lib/request-ip";
 
@@ -60,6 +61,7 @@ export async function POST(request: NextRequest) {
   // their gym's Brevo nurture list. A no-op every other time; best-effort.
   if (user.email && user.email_confirmed_at) {
     await syncConsentedLeadToBrevo(user.id, user.email);
+    await sendOpeningSoonWelcome(user.id, user.email);
   }
 
   return NextResponse.json({ status: "ok" });
