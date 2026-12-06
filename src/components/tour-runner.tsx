@@ -77,6 +77,10 @@ export function TourRunner({
       // slow on his phone. Smooth scrolling plus the animated highlight
       // repaint is heavy in the app's WebView; an instant jump isn't.
       smoothScroll: false,
+      // Also off: turning smooth scrolling off alone didn't fix the slow
+      // Next/Previous on the Book page's steps on Carl's phone. Without the
+      // animation each step's highlight is drawn in one go.
+      animate: false,
       allowClose: true,
       waitForElement: 1500,
       stagePadding: 14,
