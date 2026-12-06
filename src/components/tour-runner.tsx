@@ -73,7 +73,10 @@ export function TourRunner({
 
     driverRef.current = driver({
       showProgress: true,
-      smoothScroll: true,
+      // Off 2026-12-06: Carl found the Book page's step-to-step moves very
+      // slow on his phone. Smooth scrolling plus the animated highlight
+      // repaint is heavy in the app's WebView; an instant jump isn't.
+      smoothScroll: false,
       allowClose: true,
       waitForElement: 1500,
       stagePadding: 14,
