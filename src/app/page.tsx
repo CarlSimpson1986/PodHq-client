@@ -80,7 +80,7 @@ export default async function HomePage() {
     <main className="flex min-h-full flex-1 flex-col pb-20">
       <div id="tour-greeting" className="bg-card px-6 pb-8 pt-12 sm:pt-16">
         <div className="mx-auto w-full max-w-md">
-          <h1 className="text-2xl font-semibold text-foreground">Hello, {member.name}</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Hello, {member.name.trim().split(/\s+/)[0] || "there"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{member.gym}</p>
         </div>
       </div>

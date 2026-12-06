@@ -2,6 +2,10 @@ export interface TourStep {
   path: string;
   element: string;
   popover: { title: string; description: string };
+  // Used instead of `popover` when the highlighted element carries
+  // data-opening-soon (the Book page's "opens soon" card, shown in place of
+  // the slot list at a gym that hasn't opened yet: OPENING_SOON_GYMS).
+  openingSoonPopover?: { title: string; description: string };
 }
 
 // The full first-login guided tour, spanning three real pages — not just
@@ -114,6 +118,10 @@ export const TOUR_STEPS: TourStep[] = [
     popover: {
       title: "Book a time",
       description: "Tap Book next to any free slot — it reserves your pod. The door only unlocks from 5 minutes before your session, and only once you're physically at the gym.",
+    },
+    openingSoonPopover: {
+      title: "Booking opens on launch day",
+      description: "Your gym isn't open just yet. Once it is, the free slots show here and you tap Book to reserve your pod. Any credits or membership you buy now will be ready and waiting.",
     },
   },
   {

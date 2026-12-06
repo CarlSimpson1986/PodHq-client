@@ -28,7 +28,12 @@ function SignupForm() {
   // sensible default rather than a lock.
   const initialGym = gymParam && isGymName(gymParam) ? gymParam : "";
 
-  const [name, setName] = useState("");
+  // Separate first/last fields (2026-12-06): a single autoComplete="name"
+  // box came back as "Carl Carl Simpson" on a phone signup, most likely
+  // autofill adding to the box instead of replacing it. Given-name /
+  // family-name fields each take one part. Still sent as one `name`.
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [gym, setGym] = useState<GymName | "">(initialGym);
@@ -51,7 +56,7 @@ function SignupForm() {
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, gym, marketingConsent }),
+        body: JSON.stringify({ name: `${firstName.trim()} ${lastName.trim()}`.trim(), email, password, gym, marketingConsent }),
       });
       const body = await res.json();
       if (body.status === "ok") {
@@ -114,19 +119,37 @@ function SignupForm() {
             </div>
           ) : (
             <form className="space-y-5" onSubmit={handleSubmit}>
-              <div>
-                <label htmlFor="name" className="mb-1.5 block text-sm text-card-light-muted">
-                  Name
-                </label>
-                <input
-                  id="name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  className={inputClass}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="first-name" className="mb-1.5 block text-sm text-card-light-muted">
+                    First name
+                  </label>
+                  <input
+                    id="first-name"
+                    type="text"
+                    autoComplete="given-name"
+                    required
+                    maxLength={50}
+                    className={inputClass}
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="last-name" className="mb-1.5 block text-sm text-card-light-muted">
+                    Last name
+                  </label>
+                  <input
+                    id="last-name"
+                    type="text"
+                    autoComplete="family-name"
+                    required
+                    maxLength={49}
+                    className={inputClass}
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                  />
+                </div>
               </div>
               <div>
                 <label htmlFor="gym" className="mb-1.5 block text-sm text-card-light-muted">

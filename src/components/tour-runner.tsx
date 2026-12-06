@@ -77,7 +77,13 @@ export function TourRunner({
       allowClose: true,
       waitForElement: 1500,
       stagePadding: 14,
-      steps: slice.map((s) => ({ element: s.element, popover: s.popover })),
+      steps: slice.map((s) => ({
+        element: s.element,
+        popover:
+          s.openingSoonPopover && document.querySelector(s.element)?.hasAttribute("data-opening-soon")
+            ? s.openingSoonPopover
+            : s.popover,
+      })),
       onDoneClick: () => {
         handled = true;
         if (nextIndex < TOUR_STEPS.length) {

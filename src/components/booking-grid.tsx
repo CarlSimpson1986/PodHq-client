@@ -390,7 +390,10 @@ export function BookingGrid({
 
       {openingSoon && (
         <div className="flex-1 px-6 pb-24 pt-8">
-          <div className="mx-auto w-full max-w-md card-light space-y-2 p-6 text-center">
+          {/* Same tour anchor as the slot list it replaces, so the guided
+              tour's "Book a time" step has something to highlight here
+              (it stopped dead at Croydon, 2026-12-06). */}
+          <div id="tour-book-slots" data-opening-soon="true" className="mx-auto w-full max-w-md card-light space-y-2 p-6 text-center">
             {purchaseSuccess && <p className="text-sm text-success">Payment received — credits added.</p>}
             {membershipSuccess && <p className="text-sm text-success">Membership active — welcome aboard.</p>}
             <p className="text-base font-semibold">{gym} opens soon</p>
