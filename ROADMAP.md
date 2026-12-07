@@ -14,9 +14,9 @@ deploy. Started as an Aylesbury Berryfields-only pilot (decided
 dropdown — see the archive below for the pilot-era stage detail.
 
 **Older history has been split into numbered archive files** —
-`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-76.md`, covering the pilot
+`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-77.md`, covering the pilot
 mechanism proof (2026-08-05) through PDK auto-link (2026-09-23) plus the
-Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04) —
+Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04), lead nurture (2026-10-04) and the Apple resubmission round (2026-10-13) —
 all split out to keep this file within Claude Code's ~15,000-character
 `@`-import limit. Archives aren't always the strictly oldest material —
 the split point is "what's finished and stable" as much as "what's
@@ -25,7 +25,7 @@ Reference-only, not auto-loaded by CLAUDE.md; check them for full build
 history, or `git log` on this file for exact split points. Active
 content here starts at "Planned (not built): Wellhub" (2026-09-25). If
 this file grows too large again, split it the same way: move the most
-clearly finished section into `ROADMAP-ARCHIVE-77.md`, update this
+clearly finished section into `ROADMAP-ARCHIVE-78.md`, update this
 paragraph.
 
 ## Planned (not built): Wellhub check-in enforcement, Facebook ads sync — 2026-09-25
@@ -36,17 +36,9 @@ paragraph.
 
 **Also this session (podHQ, see its `ROADMAP_HISTORY.md` #68):** Kisi + PDK door entries cached monthly into `door_entries` (backfilled to each site's install date, Aylesbury Jan 2023), `/door-traffic` page, and an anon-callable `delete_member_cascade` locked down (`0104`). Step 2 there is turning door entries into `attendance` rows to replace GymFlow's CSV for door-connected gyms.
 
-## Lead nurture: consent box + Brevo sync — 2026-10-04
-
-Signup has an unticked-by-default "Email me tips and offers from My Fit Pod <gym>" box → `members.marketing_consent_at` (podHq `0106`). On a confirmed email-link sign-in, `syncConsentedLeadToBrevo` (`src/lib/leads/brevo-lead.ts`) adds a consenting, never-purchased member to their gym's Brevo list via podHQ's internal `/api/brevo/lead` (Brevo keys stay in podHQ; same `PODHQ_BASE_URL`/`PDK_PROXY_SECRET` as the PDK proxy). The Stripe webhook's fresh-insert gates call `markFirstPurchase` — first real purchase (pack, membership, gift voucher; not staff comps) sets `first_purchase_at` and removes them from the list, which ends the Brevo workflow. Service emails unaffected. No backfill. Not yet verified live. Full write-up: podHq `ROADMAP_HISTORY.md` #70.
-
 ## Hove unlock fix: booking-length PDK access — 2026-10-13
 
 Hove unlocks all failed on 8 Oct with `PDK group "Booking Access" not found`, because Hove's PDK system ("Brighton") had no such group. Carl created it. `api/unlock/route.ts` now sends `accessUntil` (the end of the unlock window) to podHQ, which at Hove removes the member from the group once that time passes (podHq `0107`, 5-minute cron). Fairford Leys is unchanged (GymFlow manages its group). Full detail in podHq's `ROADMAP_HISTORY.md` #71. 10-15: PDK rule added (06:00–22:00); unlock window now never opens before `open_hour` (`unlock-window.ts`, 226 tests). **Outstanding:** a live test at Hove.
-
-## Apple resubmission: signup email link, Checkout in-app, iOS builds 12–13 — 2026-10-13
-
-Recording Apple's 2.1 walkthrough on an iPhone turned up three bugs. (1) The signup confirmation link (PKCE `?code=`) only works on the device that signed up, but from the app it opens in Gmail/Safari, so it always said "Link expired". The Supabase **Confirm signup** template now links to `/auth/confirm?token_hash=…&type=email` (Carl changed it by hand; Magic Link left alone because podHQ staff use it). `/api/auth/confirm-email` runs `verifyOtp`, syncs the Brevo lead, signs out, and the page goes to `/login?confirmed=1` ("Email confirmed. Sign in to get started."). Old `?code=` links that can't be exchanged go to the same place. (2) The signup "Check your email" screen has an "I've confirmed my email — continue" button, and an unconfirmed login says "Please confirm your email first" instead of "Invalid email or password". (3) Stripe Checkout went to Safari (Capacitor blocks other hosts), so Checkout's X landed on our site with no session and looked like a logout. Fixed with `allowNavigation: ['checkout.stripe.com']` (`168046e`), which needs native builds: **iOS build 13 done (Codemagic); Android not rebuilt yet.** Also: the decorative `PageHero` icon is dropped where it isn't a link, and the delete-account copy says 7 days. Verified live with bogus tokens/codes. A real token_hash confirmation hasn't been seen end to end yet, and Checkout in-app needs checking on build 13. Apple: the new recording (sign-up → email → sign in → Book/Shop → Delete account) was being submitted with build 13 at session end. Demo account member 153 topped up (+10 pod, +5 recovery).
 
 ## Locked-out test member: reset links didn't clear the lock — 2026-10-16
 
@@ -73,3 +65,7 @@ Croydon added to `GYM_NAMES` so members can sign up now (socials), with no launc
 ## Combo packs + per-item Founding Member price + Croydon catalog — 2026-12-05
 
 podHQ `0111` (must be applied **before** this deploys: both apps select `catalog_items.founding_price_gbp`). Pricing rules now live in `src/lib/pricing.ts` (tested): Founding Member pays the item's `founding_price_gbp` if set (packs and memberships), else the old rule (20% off packs, none on memberships, so Hove is unchanged); subscriber 10% off network-eligible packs unchanged; promo code still wins from full price. Buy pages preview the same price. **Combo packs** (pack with `credits_secondary`): checkout + podHQ staff sell/saved-card send `creditsSecondary`/`creditTypeSecondary` metadata; webhook `grantSecondaryPurchaseCredit()` adds the second row (`<event>:secondary`), podHQ comp grants both. **Refund bug fixed**: `charge.refunded` used `.maybeSingle()` on the payment intent, which errored for any combo (two rows) so combo-membership refunds never landed; now reverses every row (`<event>`, `<event>:1`...). Croydon's 15 items seeded from Carl's list (bracket = founding price; PT/intro have founding = full price). Not verified live: a real combo purchase/refund.
+
+## iPhone: Pod Assist / Pod Coach icon under the status bar — 2026-12-07
+
+On iPhone the top-right Pod Assist bubble sat on the clock/battery: the iOS WebView runs under the status bar (no Capacitor `contentInset`) and the bubble was a flat `top-4`. Web-only fix, no App Store build: `viewportFit: "cover"` in `layout.tsx` (so WebKit reports `env(safe-area-inset-*)`) and both `pod-assist-bubble.tsx` and `pod-coach-bubble.tsx` now sit at `top-[calc(env(safe-area-inset-top)+1rem)]` (zero inset on Android/desktop, so unchanged there). Verified in local dev: `viewport-fit=cover` meta emitted and the calc rule compiled; tsc/eslint clean. **Not verified:** on a real iPhone. If page headers also crowd the status bar, the follow-up is safe-area top padding app-wide.

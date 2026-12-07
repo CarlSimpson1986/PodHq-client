@@ -26,6 +26,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: "#0a0a0b",
   colorScheme: "dark",
+  // The iOS shell's WebView already runs under the status bar; "cover" is
+  // what makes WebKit report env(safe-area-inset-*) as non-zero, so fixed
+  // top-corner UI (the Pod Assist / Pod Coach bubbles) can sit below the
+  // clock/battery instead of on top of them. Zero everywhere else.
+  viewportFit: "cover",
 };
 
 // CSP uses a fresh per-request nonce (see proxy.ts), which only exists at

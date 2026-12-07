@@ -45,7 +45,7 @@ export function PodAssistBubble({
   }
 
   return (
-    <div className="pointer-events-none absolute right-4 top-4 z-[2000000000] flex flex-col items-center gap-1">
+    <div className="pointer-events-none absolute right-4 top-[calc(env(safe-area-inset-top)+1rem)] z-[2000000000] flex flex-col items-center gap-1">
       {/* Not fixed (2026-09-03) — it used to float over whatever scrolled
           underneath as the member scrolled down, and a white label pill
           over a white card (everything on this app is card-light) was
