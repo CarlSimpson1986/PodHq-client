@@ -34,3 +34,10 @@ export const OPENING_SOON_GYMS: readonly GymName[] = ["Croydon"];
 export function isOpeningSoon(gym: string): boolean {
   return (OPENING_SOON_GYMS as readonly string[]).includes(gym);
 }
+
+// Booking/waitlist gate: an opening-soon gym is closed to bookings
+// unless staff gave this member early access in podHq (0113). Only
+// booking uses this; purchases keep their own Stripe check.
+export function isBookingBlockedForMember(gym: string, member: { early_access: boolean }): boolean {
+  return isOpeningSoon(gym) && !member.early_access;
+}

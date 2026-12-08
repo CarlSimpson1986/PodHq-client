@@ -6,7 +6,7 @@ import { isWithinBookableHours } from "@/lib/pods/bookable-hours";
 import { createBookingSchema } from "@/lib/validation/booking";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { notifyFireAndForget, appUrl } from "@/lib/notifications/core";
-import { isOpeningSoon } from "@/lib/gym";
+import { isBookingBlockedForMember } from "@/lib/gym";
 import { bookingConfirmedEmail, creditsLowEmail } from "@/lib/notifications/templates";
 
 // "Running low" fires once, when a booking leaves the member with exactly
@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
   if (!resource) {
     return NextResponse.json({ status: "error", message: "Resource not found." }, { status: 404 });
   }
-  if (isOpeningSoon(resource.gym)) {
+  if (isBookingBlockedForMember(resource.gym, member)) {
     return NextResponse.json({ status: "error", message: `${resource.gym} isn't open for bookings yet.` }, { status: 409 });
   }
 

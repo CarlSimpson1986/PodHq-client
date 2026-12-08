@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getMemberByAuthUserId } from "@/lib/data/member";
 import { joinWaitlistSchema } from "@/lib/validation/waitlist";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { isOpeningSoon } from "@/lib/gym";
+import { isBookingBlockedForMember } from "@/lib/gym";
 
 export async function POST(request: NextRequest) {
   const session = await createSessionClient();
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
   if (!resource) {
     return NextResponse.json({ status: "error", message: "Resource not found." }, { status: 404 });
   }
-  if (isOpeningSoon(resource.gym)) {
+  if (isBookingBlockedForMember(resource.gym, member)) {
     return NextResponse.json({ status: "error", message: `${resource.gym} isn't open for bookings yet.` }, { status: 409 });
   }
 

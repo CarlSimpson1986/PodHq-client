@@ -25,6 +25,10 @@ export interface Member {
   // page), never automatic here. Grants 20% off every PAYG purchase; see
   // podHq's 0043_founding_member.sql.
   founding_member: boolean;
+  // Staff-granted in podHq (member profile page): lets this member book
+  // and waitlist at a gym still in OPENING_SOON_GYMS, e.g. the owner
+  // testing before launch. See podHq's 0113_member_early_access.sql.
+  early_access: boolean;
   // Set once the home-screen guided tour (driver.js) has been shown —
   // null means "never seen it", so it auto-launches once per member
   // regardless of device, then stays off. See 0045_member_tour.sql.

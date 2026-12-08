@@ -69,3 +69,7 @@ podHQ `0111` (must be applied **before** this deploys: both apps select `catalog
 ## iPhone: Pod Assist / Pod Coach icon under the status bar — 2026-12-07
 
 On iPhone the top-right Pod Assist bubble sat on the clock/battery: the iOS WebView runs under the status bar (no Capacitor `contentInset`) and the bubble was a flat `top-4`. Web-only fix, no App Store build: `viewportFit: "cover"` in `layout.tsx` (so WebKit reports `env(safe-area-inset-*)`) and both `pod-assist-bubble.tsx` and `pod-coach-bubble.tsx` now sit at `top-[calc(env(safe-area-inset-top)+1rem)]` (zero inset on Android/desktop, so unchanged there). Verified in local dev: `viewport-fit=cover` meta emitted and the calc rule compiled; tsc/eslint clean. **Not verified:** on a real iPhone. If page headers also crowd the status bar, the follow-up is safe-area top padding app-wide.
+
+## Early access at an opening-soon gym — 2026-12-08
+
+podHQ `0113` adds `members.early_access` (staff toggle on the podHQ member profile). `isBookingBlockedForMember()` in `src/lib/gym.ts` (tested) now gates `/api/bookings`, `/api/waitlist` and the Book page's "opens soon" card, so a flagged member can book/waitlist at a gym in `OPENING_SOON_GYMS` (first use: Sahir testing Croydon booking + doors). Purchases still use `paymentsBlockedForGym`. tsc/vitest (243) clean; not click-tested (no Croydon members yet), first real test is Sahir's.
