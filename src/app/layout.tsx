@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Inter } from "next/font/google";
 import { RegisterServiceWorker } from "@/components/register-service-worker";
 import { NativePushListener } from "@/components/native-push-listener";
@@ -23,15 +24,25 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = {
-  themeColor: "#0a0a0b",
-  colorScheme: "dark",
-  // The iOS shell's WebView already runs under the status bar; "cover" is
-  // what makes WebKit report env(safe-area-inset-*) as non-zero, so fixed
-  // top-corner UI (the Pod Assist / Pod Coach bubbles) can sit below the
-  // clock/battery instead of on top of them. Zero everywhere else.
-  viewportFit: "cover",
-};
+// The iOS shell's WebView already runs under the status bar; "cover" is
+// what makes WebKit report env(safe-area-inset-*) as non-zero, so fixed
+// top-corner UI (the Pod Assist / Pod Coach bubbles) can sit below the
+// clock/battery instead of on top of them.
+//
+// Never sent to Android (2026-12-10): Capacitor 8's SystemBars plugin
+// reads this meta tag, and when it sees viewport-fit=cover it stops
+// padding the WebView clear of the system bars and draws edge-to-edge
+// instead. The bottom nav then sat under Samsung's navigation buttons and
+// couldn't be tapped. Without "cover", Android pads the app as before.
+export async function generateViewport(): Promise<Viewport> {
+  const userAgent = (await headers()).get("user-agent") ?? "";
+  const isAndroid = /Android/i.test(userAgent);
+  return {
+    themeColor: "#0a0a0b",
+    colorScheme: "dark",
+    ...(isAndroid ? {} : { viewportFit: "cover" as const }),
+  };
+}
 
 // CSP uses a fresh per-request nonce (see proxy.ts), which only exists at
 // request time — a statically prerendered page has no request to draw one
