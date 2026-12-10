@@ -3,7 +3,7 @@ import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId } from "@/lib/data/member";
 import { getWaitlistEntryForMember } from "@/lib/waitlist/get-entry";
 import { PageHero } from "@/components/page-hero";
-import { CalendarIcon } from "@/components/icons";
+import { HomeIcon } from "@/components/icons";
 import { WaitlistOfferView } from "@/components/waitlist-offer-view";
 
 export default async function WaitlistOfferPage({ params }: { params: Promise<{ id: string }> }) {
@@ -32,7 +32,7 @@ export default async function WaitlistOfferPage({ params }: { params: Promise<{ 
 
   return (
     <main className="flex min-h-full flex-1 flex-col">
-      <PageHero title="Waitlist offer" subtitle="A spot opened up" icon={CalendarIcon} iconHref="/profile" />
+      <PageHero title="Waitlist offer" subtitle="A spot opened up" icon={HomeIcon} iconHref="/" />
       <div className="flex-1 px-6 pb-24 pt-8">
         <div className="mx-auto w-full max-w-md card-light p-6">
           <WaitlistOfferView entry={entry} />

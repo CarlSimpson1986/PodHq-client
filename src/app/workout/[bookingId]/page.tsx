@@ -4,7 +4,7 @@ import { getMemberByAuthUserId, hasPremium } from "@/lib/data/member";
 import { getCoachProfile } from "@/lib/coach/coach-profile";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { PageHero } from "@/components/page-hero";
-import { DumbbellIcon } from "@/components/icons";
+import { HomeIcon } from "@/components/icons";
 import { WorkoutView } from "@/components/workout-view";
 
 export default async function WorkoutPage({
@@ -47,7 +47,7 @@ export default async function WorkoutPage({
 
   return (
     <main className="flex min-h-full flex-1 flex-col">
-      <PageHero title="Today's Workout" icon={DumbbellIcon} iconHref="/profile" />
+      <PageHero title="Today's Workout" icon={HomeIcon} iconHref="/" />
       <div className="flex-1 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md card-light p-6">
           <WorkoutView bookingId={bookingIdNum} memberName={member.name} justUnlocked={justUnlocked === "1"} />

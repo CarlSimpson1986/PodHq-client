@@ -22,8 +22,8 @@ export function PageHero({
   // one would be worse than just allowing this to be omitted.
   subtitle?: string;
   icon?: ComponentType<{ className?: string }>;
-  // Only pass this on pages behind auth — the icon becomes a link to
-  // /profile. Without it the icon isn't shown at all (2026-10-13): drawn
+  // Only pass this on pages behind auth — the icon becomes a link (Home
+  // icon to "/" on most pages since 2026-12-10). Without it the icon isn't shown at all (2026-10-13): drawn
   // in the same circle as the link, a decorative icon on login/signup
   // looked like a button that did nothing.
   iconHref?: string;

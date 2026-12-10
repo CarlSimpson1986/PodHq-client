@@ -68,7 +68,7 @@ podHQ `0111` (must be applied **before** this deploys: both apps select `catalog
 
 ## iPhone: Pod Assist / Pod Coach icon under the status bar — 2026-12-07
 
-iOS WebView runs under the status bar, so the top-right bubbles sat on the clock. Web-only fix: `viewport-fit=cover` + bubbles at `top-[calc(env(safe-area-inset-top)+1rem)]`. **Regression fixed 2026-12-10:** on Android, Capacitor 8 `SystemBars` sees `cover` and stops padding the WebView, so the bottom nav went under Samsung's nav buttons. `layout.tsx` now uses `generateViewport()` and omits `cover` for Android user agents (verified locally: Android UA gets no `cover`, iPhone UA does). **Not verified:** on a real Samsung or iPhone.
+iOS WebView runs under the status bar, so the top-right bubbles sat on the clock. Web-only fix: `viewport-fit=cover` + bubbles at `top-[calc(env(safe-area-inset-top)+1rem)]`. **Regression fixed 2026-12-10:** on Android, Capacitor 8 `SystemBars` sees `cover` and stops padding the WebView, so the bottom nav went under Samsung's nav buttons. `layout.tsx` now uses `generateViewport()` and omits `cover` for Android user agents (verified locally: Android UA gets no `cover`, iPhone UA does). **Not verified:** on a real Samsung or iPhone. Same day: every PageHero corner icon that linked to `/profile` (12 pages) is now a Home icon linking to `/`.
 
 ## Early access at an opening-soon gym — 2026-12-08
 

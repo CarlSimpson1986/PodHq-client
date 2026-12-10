@@ -6,7 +6,7 @@ import { GYM_NAMES } from "@/lib/gym";
 import { BuyCreditsList } from "@/components/buy-credits-list";
 import { GuestGymPicker } from "@/components/guest-gym-picker";
 import { PageHero } from "@/components/page-hero";
-import { CoinIcon } from "@/components/icons";
+import { HomeIcon } from "@/components/icons";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { RedeemVoucherForm } from "@/components/redeem-voucher-form";
 
@@ -91,8 +91,8 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
             ? "Top up to book more pod sessions."
             : `Priced and paid to ${gym} — you're buying this to spend there, not your home gym.`
         }
-        icon={CoinIcon}
-        iconHref="/profile"
+        icon={HomeIcon}
+        iconHref="/"
       />
       <div className="flex-1 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md space-y-4">
