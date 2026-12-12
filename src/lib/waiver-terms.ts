@@ -355,6 +355,14 @@ export const WAIVER_TERMS: WaiverBlock[] = [
     text: "Where the Mobile Application's Premium features provide exercise technique videos, exercise instructions, or a workout generated or selected by an automated tool (\"AI Coach\" or similar), I understand that this content is provided as general guidance only, is not personalised medical or professional advice, and does not replace the judgement of a qualified professional. I am solely responsible for judging whether any exercise, weight or item of equipment shown or suggested is appropriate for my own ability, fitness and health, and for stopping immediately if it is not.",
   },
   {
+    // Added 2026-10-27 for Hove's Recovery Room (sauna + cold plunge) —
+    // worded "where a facility includes" so it's harmless at gyms without
+    // one. Matched to the existing first-person Waiver voice. Carl
+    // confirmed 2026-12-12 it's in line with the gym's insurance.
+    type: "paragraph",
+    text: "Where a My Fit Pod facility includes a Recovery Room or similar area with a sauna, infrared sauna, cold plunge or ice bath, I understand that exposure to extreme heat or cold places additional strain on the body and carries specific risks, including overheating, dehydration, cold shock, hypothermia, dizziness, fainting and cardiac events. I confirm that I will seek advice from a doctor before using these facilities if I am pregnant, have a heart condition, high or low blood pressure, a respiratory condition, epilepsy or any other relevant medical condition, or am taking medication that may affect my response to heat or cold. I will not use these facilities while under the influence of alcohol or drugs, I will follow any posted instructions, temperature guidance and time limits, and I will exit immediately if I feel unwell. I use these facilities entirely at my own risk.",
+  },
+  {
     type: "paragraph",
     text: 'If you start to feel unwell or a life threatening emergency occurs in a My Fit Pod facility, you should immediately call the Emergency Services by dialling 999 (or the relevant country code) on your phone and you should press the allocated "Emergency Button" to notify My Fit Pod so we can take necessary action.',
   },
