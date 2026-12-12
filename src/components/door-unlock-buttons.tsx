@@ -7,6 +7,11 @@ import { primeUnlockSound } from "@/lib/unlock-sound";
 
 type Door = "entrance" | "room";
 
+const UNLOCKED_MESSAGE = "Unlocked — door should open now.";
+// Roughly how long the lock stays open after an unlock; the app has no
+// live door state, so the note shows for about that long only.
+const UNLOCKED_MESSAGE_MS = 5000;
+
 // For a booking behind a shared main door (Hove, podHq 0105): two
 // separate, always-visible buttons in walking order — main door, then the
 // room's own. Carl's call 2026-10-04, over one button that switches to the
@@ -68,7 +73,15 @@ export function DoorUnlockButtons({
         }),
       });
       const body = await res.json();
-      setMessages((prev) => ({ ...prev, [door]: body.status === "ok" ? "Unlocked — door should open now." : body.message }));
+      setMessages((prev) => ({ ...prev, [door]: body.status === "ok" ? UNLOCKED_MESSAGE : body.message }));
+      // The door relocks after a few seconds, so the "Unlocked" note
+      // mustn't stay on screen after it (Carl, 2026-12-12: back from the
+      // welcome splash it still said unlocked). Errors stay until retried.
+      if (body.status === "ok") {
+        setTimeout(() => {
+          setMessages((prev) => (prev[door] === UNLOCKED_MESSAGE ? { ...prev, [door]: "" } : prev));
+        }, UNLOCKED_MESSAGE_MS);
+      }
       // Only the room door moves on to the workout — after the main door
       // the member still needs this screen for the next one.
       if (body.status === "ok" && !welcomed) {
