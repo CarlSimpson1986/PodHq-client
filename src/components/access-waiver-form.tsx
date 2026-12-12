@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { WAIVER_TERMS, type WaiverBlock } from "@/lib/waiver-terms";
+import { accessDoneHref } from "@/lib/access-flow";
 
 const inputClass =
   "w-full rounded-lg border border-card-light-border bg-white px-4 py-3 text-base text-card-light-foreground placeholder:text-card-light-muted focus:border-card-light-foreground focus:outline-none";
@@ -31,8 +31,7 @@ function TermsBlock({ block }: { block: WaiverBlock }) {
   }
 }
 
-export function AccessWaiverForm({ initialSignedName }: { initialSignedName: string }) {
-  const router = useRouter();
+export function AccessWaiverForm({ next, initialSignedName }: { next: string | null; initialSignedName: string }) {
   const [signedName, setSignedName] = useState(initialSignedName);
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +52,11 @@ export function AccessWaiverForm({ initialSignedName }: { initialSignedName: str
         setError(body.message ?? "Something went wrong.");
         return;
       }
-      router.push("/profile?access=complete");
+      // Full page load, not router.push: Home/Bookings may still sit in
+      // the 30s client cache (next.config.ts staleTimes) showing
+      // "Complete Access", which sent members round the flow again.
+      window.location.assign(accessDoneHref(next));
+      return;
     } catch {
       setError("Something went wrong. Try again.");
     } finally {

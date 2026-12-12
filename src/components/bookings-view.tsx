@@ -379,7 +379,7 @@ export function BookingsView({
                       </button>
                     ) : (
                       <Link
-                        href="/access"
+                        href="/access?next=%2Fbookings"
                         className="flex shrink-0 items-center gap-1.5 rounded-lg border border-card-light-border px-4 py-2 text-sm font-semibold text-card-light-foreground hover:bg-card-light-foreground hover:text-white"
                       >
                         <LockIcon className="h-4 w-4" />

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { accessStepHref } from "@/lib/access-flow";
 
 const inputClass =
   "w-full rounded-lg border border-card-light-border bg-white px-4 py-3 text-base text-card-light-foreground placeholder:text-card-light-muted focus:border-card-light-foreground focus:outline-none";
@@ -9,11 +10,13 @@ const buttonClass =
   "w-full rounded-lg bg-card-light-foreground px-4 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50";
 
 export function AccessAddressForm({
+  next,
   initialLine1,
   initialLine2,
   initialCity,
   initialPostcode,
 }: {
+  next: string | null;
   initialLine1: string;
   initialLine2: string;
   initialCity: string;
@@ -42,7 +45,7 @@ export function AccessAddressForm({
         setError(body.message ?? "Something went wrong.");
         return;
       }
-      router.push("/access/waiver");
+      router.push(accessStepHref("waiver", next));
     } catch {
       setError("Something went wrong. Try again.");
     } finally {

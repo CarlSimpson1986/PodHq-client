@@ -222,6 +222,12 @@ export async function POST(request: NextRequest) {
           // app owns the PDK access group (Hove, podHq 0107), podHQ takes
           // the member back out of it then.
           accessUntil: new Date(start + unlockWindowAfterMs(resource.slot_duration_minutes)).toISOString(),
+          // This room's PDK group (podHq 0114: Hove's Gym and Recovery
+          // rooms use "Gym Access"/"Recovery Access"); podHQ falls back to
+          // "Booking Access" when it's not set.
+          ...(typeof resource.provider_config.accessGroup === "string"
+            ? { accessGroup: resource.provider_config.accessGroup }
+            : {}),
         }),
         // Same reasoning as Kisi's own timeout below — a hanging proxy
         // call shouldn't leave a member waiting indefinitely at the door.

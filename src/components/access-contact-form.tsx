@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { GENDER_OPTIONS } from "@/lib/validation/access";
+import { accessStepHref } from "@/lib/access-flow";
 
 const inputClass =
   "w-full rounded-lg border border-card-light-border bg-white px-4 py-3 text-base text-card-light-foreground placeholder:text-card-light-muted focus:border-card-light-foreground focus:outline-none";
@@ -10,9 +11,11 @@ const buttonClass =
   "w-full rounded-lg bg-card-light-foreground px-4 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50";
 
 export function AccessContactForm({
+  next,
   initialMobileNumber,
   initialGender,
 }: {
+  next: string | null;
   initialMobileNumber: string;
   initialGender: string;
 }) {
@@ -37,7 +40,7 @@ export function AccessContactForm({
         setError(body.message ?? "Something went wrong.");
         return;
       }
-      router.push("/access/address");
+      router.push(accessStepHref("address", next));
     } catch {
       setError("Something went wrong. Try again.");
     } finally {

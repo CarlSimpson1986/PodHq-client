@@ -14,9 +14,9 @@ deploy. Started as an Aylesbury Berryfields-only pilot (decided
 dropdown — see the archive below for the pilot-era stage detail.
 
 **Older history has been split into numbered archive files** —
-`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-78.md`, covering the pilot
+`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-79.md`, covering the pilot
 mechanism proof (2026-08-05) through PDK auto-link (2026-09-23) plus the
-Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04), lead nurture (2026-10-04) and the Apple resubmission round (2026-10-13) and the locked-out test member fix (2026-10-16) —
+Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04), lead nurture (2026-10-04) and the Apple resubmission round (2026-10-13) and the locked-out test member fix (2026-10-16) and the Apple guest-browsing fix (2026-11-12) —
 all split out to keep this file within Claude Code's ~15,000-character
 `@`-import limit. Archives aren't always the strictly oldest material —
 the split point is "what's finished and stable" as much as "what's
@@ -25,7 +25,7 @@ Reference-only, not auto-loaded by CLAUDE.md; check them for full build
 history, or `git log` on this file for exact split points. Active
 content here starts at "Planned (not built): Wellhub" (2026-09-25). If
 this file grows too large again, split it the same way: move the most
-clearly finished section into `ROADMAP-ARCHIVE-79.md`, update this
+clearly finished section into `ROADMAP-ARCHIVE-80.md`, update this
 paragraph.
 
 ## Planned (not built): Wellhub check-in enforcement, Facebook ads sync — 2026-09-25
@@ -39,10 +39,6 @@ paragraph.
 ## Hove unlock fix: booking-length PDK access — 2026-10-13
 
 Hove unlocks all failed on 8 Oct with `PDK group "Booking Access" not found`, because Hove's PDK system ("Brighton") had no such group. Carl created it. `api/unlock/route.ts` now sends `accessUntil` (the end of the unlock window) to podHQ, which at Hove removes the member from the group once that time passes (podHq `0107`, 5-minute cron). Fairford Leys is unchanged (GymFlow manages its group). Full detail in podHq's `ROADMAP_HISTORY.md` #71. 10-15: PDK rule added (06:00–22:00); unlock window now never opens before `open_hour` (`unlock-window.ts`, 226 tests). **Outstanding:** a live test at Hove.
-
-## Apple 5.1.1(v): browse products without an account — 2026-11-12
-
-Apple rejected build 13 (reviewed 12 Nov): the app required registering before browsing products. `/shop`, `/buy-membership` and `/buy-credits` are now in `proxy.ts`'s `PUBLIC_PATHS`; signed out, they show a gym picker (`guest-gym-picker.tsx`, default `GYM_NAMES[0]`) and that gym's real prices, with "Sign in to buy" in place of Buy/Subscribe (`guest` prop on both list components; no promo box, voucher redemption or booking link). Gift Voucher is hidden from the guest Shop (a purchase form). Guest Memberships/Credit Packs pages have a "Back to shop" link (no native back button). Checkout APIs stay gated. Sign-in page links "Browse memberships and credit packs". No native rebuild needed (app loads myfitpod.app). Verified: logged-out fetches (pages 200, `/gift-voucher`, `/book`, `/api/checkout` → `/login`), member pages unchanged in Chrome, and Carl clicked through the guest flow on his phone against a local production build. tsc/eslint/vitest 226 clean. **Outstanding:** reply to Apple and resubmit build 13.
 
 ## Revert + signed-out Gift Voucher — 2026-11-14
 
@@ -77,3 +73,5 @@ A sauna / infrared sauna / cold plunge / ice bath paragraph (drafted 2026-10-27 
 ## Unlock welcome screen + voice — 2026-12-12
 
 After a door really unlocks, a full-screen welcome (`unlock-welcome.tsx`: padlock animation, "Welcome, {first name}", "Have a good workout") plays a synthesised chime then a pre-recorded AI voice clip (`public/sounds/unlock-welcome.mp3`; device speech was too robotic), then moves on to the workout as before (auto after 4.4s, or tap). Sound is primed in the tap handler because the unlock request outlasts the browser's gesture window (`src/lib/unlock-sound.ts`, all failures silent). Wired into the Home card, Bookings and the two-door buttons (shown on the first door only). `.mp3` added to `proxy.ts`'s matcher exclusions so signed-out requests aren't redirected. `firstName()` in `src/lib/names.ts` (tested). Carl heard it on desktop. **Not verified:** sound on a real iPhone/Android after a real unlock.
+
+**2026-12-12 (later) — Hove PDK groups + Access flow.** Hove unlocks failed because its PDK has no "Booking Access" group (only Gym Access / Recovery Access); `api/unlock` now sends the room's `provider_config.accessGroup` to podHQ (podHq `0114`, its history #78). Access questionnaire "went round in circles": `/access` now skips to the first unfinished step, carries `?next=` back to Home/Bookings, and finishes with a full page load so the 30s client cache can't show "Complete Access" again (`src/lib/access-flow.ts`, tested). Not click-tested.
