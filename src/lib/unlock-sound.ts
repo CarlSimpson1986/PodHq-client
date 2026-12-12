@@ -1,5 +1,6 @@
 // Sound for the unlock welcome (src/components/unlock-welcome.tsx): a
-// short synthesised chime, then a pre-recorded AI-voice clip
+// pre-recorded AI-voice clip (the chime before it was removed 2026-12-12,
+// Carl didn't like it)
 // (public/sounds/unlock-welcome.mp3). A fixed clip, not live speech, so
 // it sounds the same on every phone, Android WebView included, with no
 // native plugin (Carl, 2026-12-08: device speech was too robotic). The
@@ -40,40 +41,17 @@ export function primeUnlockSound(): void {
   }
 }
 
-function playChime(ctx: AudioContext): void {
-  // Rising major arpeggio (D5, F#5, A5, D6), soft bell-like envelope.
-  const notes = [587.33, 739.99, 880, 1174.66];
-  const start = ctx.currentTime + 0.05;
-  notes.forEach((freq, i) => {
-    const t = start + i * 0.11;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(0.22, t + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.95);
-  });
-}
-
 export function playUnlockWelcome(): void {
   try {
     const ctx = audioCtx;
     if (!ctx || ctx.state !== "running") return;
-    playChime(ctx);
-    const clip = clipPromise;
-    setTimeout(() => {
-      void clip?.then((buffer) => {
-        if (!buffer) return;
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.connect(ctx.destination);
-        source.start();
-      });
-    }, 650);
+    void clipPromise?.then((buffer) => {
+      if (!buffer) return;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start();
+    });
   } catch {
     // ignore: no sound
   }

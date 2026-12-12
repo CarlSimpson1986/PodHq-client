@@ -3,14 +3,14 @@
 import { useEffect, useRef } from "react";
 import { playUnlockWelcome } from "@/lib/unlock-sound";
 
-// Long enough for the chime (0.65s) + the 3.6s voice clip to finish.
-const SHOW_MS = 4400;
+// Long enough for the 3.6s voice clip to finish.
+const SHOW_MS = 4000;
 
 // Full-screen "welcome" shown right after a door really unlocked (never
 // on a failed attempt, and never before the request, so it adds no
 // delay to the door itself). Auto-closes, or a tap closes it early;
 // onDone then carries on with whatever the unlock flow did before
-// (usually straight into the workout). Plays the chime + welcome clip
+// (usually straight into the workout). Plays the welcome voice clip
 // (src/lib/unlock-sound.ts; the tap handler must prime it first). Animations are CSS-only and off
 // under prefers-reduced-motion (globals.css, .unlock-welcome-*).
 export function UnlockWelcome({ firstName, onDone }: { firstName: string | null; onDone: () => void }) {
