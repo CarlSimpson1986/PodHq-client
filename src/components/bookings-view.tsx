@@ -7,6 +7,8 @@ import type { Booking, PodResource } from "@/lib/data/member";
 import { formatDateParam } from "@/lib/booking-dates";
 import { LockIcon } from "@/components/icons";
 import { DoorUnlockButtons } from "@/components/door-unlock-buttons";
+import { UnlockWelcome } from "@/components/unlock-welcome";
+import { primeUnlockSound } from "@/lib/unlock-sound";
 import { subscribeToPush } from "@/lib/push/subscribe";
 import { isNativePushSupported, subscribeToNativePush } from "@/lib/push/native-subscribe";
 import { PushNotifications } from "@capacitor/push-notifications";
@@ -80,12 +82,15 @@ export function BookingsView({
   bookings,
   accessComplete,
   resources,
+  memberFirstName,
 }: {
   bookings: Booking[];
   accessComplete: boolean;
   resources: PodResource[];
+  memberFirstName: string | null;
 }) {
   const router = useRouter();
+  const [welcomeBookingId, setWelcomeBookingId] = useState<number | null>(null);
   const [view, setView] = useState<"upcoming" | "past">("upcoming");
   const [unlockingId, setUnlockingId] = useState<number | null>(null);
   const [unlockMessages, setUnlockMessages] = useState<Record<number, string>>({});
@@ -218,6 +223,7 @@ export function BookingsView({
   }
 
   async function unlock(bookingId: number) {
+    primeUnlockSound();
     setUnlockMessages((prev) => ({ ...prev, [bookingId]: "" }));
     setUnlockingId(bookingId);
     try {
@@ -259,8 +265,9 @@ export function BookingsView({
       // now, so straight into today's workout rather than leaving them on
       // the bookings list. Brief delay so the success message is actually
       // readable before the screen changes.
+      // The welcome splash covers the old 900ms pause, then moves on.
       if (body.status === "ok") {
-        setTimeout(() => router.push(`/workout/${bookingId}?justUnlocked=1`), 900);
+        setWelcomeBookingId(bookingId);
       }
     } catch {
       setUnlockMessages((prev) => ({ ...prev, [bookingId]: "Something went wrong. Try again." }));
@@ -292,6 +299,12 @@ export function BookingsView({
 
   return (
     <div className="space-y-4">
+      {welcomeBookingId !== null && (
+        <UnlockWelcome
+          firstName={memberFirstName}
+          onDone={() => router.push(`/workout/${welcomeBookingId}?justUnlocked=1`)}
+        />
+      )}
       {(isNative ? nativePermission === "prompt" : notifPermission === "default") && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-card-light-border p-3">
           <p className="text-xs text-card-light-muted">Get notified the moment a waitlisted spot opens up.</p>
@@ -380,6 +393,7 @@ export function BookingsView({
                     roomLabel={entranceResource.label}
                     requiresLocation={entranceResource.requiresLocation}
                     onRoomUnlocked={() => router.push(`/workout/${booking.id}?justUnlocked=1`)}
+                    memberFirstName={memberFirstName}
                   />
                 )}
                 {inUnlockWindow && message && <p className="mt-2 text-xs text-card-light-muted">{message}</p>}

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { LockIcon } from "@/components/icons";
+import { UnlockWelcome } from "@/components/unlock-welcome";
+import { primeUnlockSound } from "@/lib/unlock-sound";
 
 type Door = "entrance" | "room";
 
@@ -18,16 +20,24 @@ export function DoorUnlockButtons({
   roomLabel,
   requiresLocation,
   onRoomUnlocked,
+  memberFirstName,
 }: {
   bookingId: number;
   roomLabel: string;
   requiresLocation: boolean;
   onRoomUnlocked: () => void;
+  memberFirstName: string | null;
 }) {
   const [unlocking, setUnlocking] = useState<Door | null>(null);
+  // Welcome splash on the first door that opens in this visit (usually
+  // the main door); a later door skips it. Which door it was decides
+  // what happens after: the room door moves on to the workout.
+  const [welcomeDoor, setWelcomeDoor] = useState<Door | null>(null);
+  const [welcomed, setWelcomed] = useState(false);
   const [messages, setMessages] = useState<Record<Door, string>>({ entrance: "", room: "" });
 
   async function unlock(door: Door) {
+    primeUnlockSound();
     setMessages((prev) => ({ ...prev, [door]: "" }));
     setUnlocking(door);
     try {
@@ -61,7 +71,10 @@ export function DoorUnlockButtons({
       setMessages((prev) => ({ ...prev, [door]: body.status === "ok" ? "Unlocked — door should open now." : body.message }));
       // Only the room door moves on to the workout — after the main door
       // the member still needs this screen for the next one.
-      if (body.status === "ok" && door === "room") {
+      if (body.status === "ok" && !welcomed) {
+        setWelcomed(true);
+        setWelcomeDoor(door);
+      } else if (body.status === "ok" && door === "room") {
         setTimeout(onRoomUnlocked, 900);
       }
     } catch {
@@ -78,6 +91,16 @@ export function DoorUnlockButtons({
 
   return (
     <div className="mt-3 space-y-2">
+      {welcomeDoor && (
+        <UnlockWelcome
+          firstName={memberFirstName}
+          onDone={() => {
+            const door = welcomeDoor;
+            setWelcomeDoor(null);
+            if (door === "room") onRoomUnlocked();
+          }}
+        />
+      )}
       {doors.map(({ door, label }) => (
         <div key={door}>
           <button

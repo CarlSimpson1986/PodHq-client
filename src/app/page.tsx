@@ -12,6 +12,7 @@ import {
 } from "@/lib/data/member";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { BottomNav } from "@/components/bottom-nav";
+import { firstName } from "@/lib/names";
 import { UpcomingSessionCard } from "@/components/upcoming-session-card";
 import { OnboardingTour } from "@/components/onboarding-tour";
 import { AICoachSection } from "@/components/ai-coach-section";
@@ -80,7 +81,7 @@ export default async function HomePage() {
     <main className="flex min-h-full flex-1 flex-col pb-20">
       <div id="tour-greeting" className="bg-card px-6 pb-8 pt-12 sm:pt-16">
         <div className="mx-auto w-full max-w-md">
-          <h1 className="text-2xl font-semibold text-foreground">Hello, {member.name.trim().split(/\s+/)[0] || "there"}</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Hello, {firstName(member.name) ?? "there"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{member.gym}</p>
         </div>
       </div>
@@ -118,6 +119,7 @@ export default async function HomePage() {
                 openHour={upcomingResource?.openHour}
                 requiresLocation={upcomingResource?.requiresLocation ?? true}
                 entranceRoomLabel={upcomingResource?.hasEntranceDoor ? upcomingResource.label : null}
+                memberFirstName={firstName(member.name)}
               />
             ) : (
               <div className="card-light flex flex-col items-center p-5 text-center">

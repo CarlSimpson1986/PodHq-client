@@ -1,3 +1,4 @@
+import { firstName } from "@/lib/names";
 import { redirect } from "next/navigation";
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId, getAllMemberBookings, getPodResourcesForGym, getPodResourcesByIds, isAccessComplete } from "@/lib/data/member";
@@ -36,7 +37,12 @@ export default async function BookingsPage() {
       <PageHero title="Bookings" subtitle="Your upcoming and past sessions." icon={HomeIcon} iconHref="/" />
       <div className="flex-1 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md card-light p-6">
-          <BookingsView bookings={bookings} accessComplete={isAccessComplete(member)} resources={resources} />
+          <BookingsView
+            bookings={bookings}
+            accessComplete={isAccessComplete(member)}
+            resources={resources}
+            memberFirstName={firstName(member.name)}
+          />
         </div>
       </div>
     </main>

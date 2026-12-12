@@ -126,3 +126,57 @@ body {
   mask-composite: exclude;
   pointer-events: none;
 }
+
+/* Unlock welcome splash (src/components/unlock-welcome.tsx). */
+@keyframes unlock-welcome-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes unlock-welcome-shackle {
+  0%, 25% { transform: translateY(0) rotate(0deg); }
+  60% { transform: translateY(-7px) rotate(0deg); }
+  100% { transform: translateY(-7px) rotate(-28deg); }
+}
+@keyframes unlock-welcome-ring {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+@keyframes unlock-welcome-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.unlock-welcome-backdrop {
+  animation: unlock-welcome-fade 0.25s ease-out both;
+}
+.unlock-welcome-glow {
+  background: radial-gradient(circle at 50% 42%, rgba(201, 162, 75, 0.28), transparent 60%);
+}
+.unlock-welcome-shackle {
+  transform-box: fill-box;
+  transform-origin: 100% 100%;
+  animation: unlock-welcome-shackle 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s both;
+}
+.unlock-welcome-ring {
+  opacity: 0;
+  animation: unlock-welcome-ring 1.4s ease-out 0.55s both;
+}
+.unlock-welcome-ring-delay {
+  animation-delay: 0.85s;
+}
+.unlock-welcome-line1 {
+  animation: unlock-welcome-rise 0.5s ease-out 0.6s both;
+}
+.unlock-welcome-line2 {
+  animation: unlock-welcome-rise 0.5s ease-out 0.95s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .unlock-welcome-backdrop,
+  .unlock-welcome-shackle,
+  .unlock-welcome-line1,
+  .unlock-welcome-line2 {
+    animation: none;
+  }
+  .unlock-welcome-ring {
+    display: none;
+  }
+}

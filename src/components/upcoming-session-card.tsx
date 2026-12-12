@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import type { Booking } from "@/lib/data/member";
 import { LockIcon } from "@/components/icons";
 import { DoorUnlockButtons } from "@/components/door-unlock-buttons";
+import { UnlockWelcome } from "@/components/unlock-welcome";
+import { primeUnlockSound } from "@/lib/unlock-sound";
 import { isWithinUnlockWindow } from "@/lib/unlock-window";
 
 function formatSlot(iso: string) {
@@ -24,6 +26,7 @@ export function UpcomingSessionCard({
   openHour,
   requiresLocation,
   entranceRoomLabel,
+  memberFirstName,
 }: {
   booking: Booking;
   accessComplete: boolean;
@@ -34,8 +37,10 @@ export function UpcomingSessionCard({
   // Set (to the room's own label) when this booking sits behind a shared
   // main door — the card then shows both doors' buttons instead of one.
   entranceRoomLabel: string | null;
+  memberFirstName: string | null;
 }) {
   const router = useRouter();
+  const [showWelcome, setShowWelcome] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 60_000);
@@ -48,6 +53,7 @@ export function UpcomingSessionCard({
   const inUnlockWindow = isWithinUnlockWindow(now, start, slotDurationMinutes, openHour);
 
   async function unlock() {
+    primeUnlockSound();
     setMessage("");
     setUnlocking(true);
     try {
@@ -84,8 +90,9 @@ export function UpcomingSessionCard({
       // Carl, 2026-09-07: a real unlock means the member is physically in
       // the pod now, so straight into today's workout. Brief delay so the
       // success message is actually readable before the screen changes.
+      // The welcome splash covers the old 900ms pause, then moves on.
       if (body.status === "ok") {
-        setTimeout(() => router.push(`/workout/${booking.id}?justUnlocked=1`), 900);
+        setShowWelcome(true);
       }
     } catch {
       setMessage("Something went wrong. Try again.");
@@ -96,6 +103,12 @@ export function UpcomingSessionCard({
 
   return (
     <div className="card-light p-5 text-center">
+      {showWelcome && (
+        <UnlockWelcome
+          firstName={memberFirstName}
+          onDone={() => router.push(`/workout/${booking.id}?justUnlocked=1`)}
+        />
+      )}
       <p className="text-base font-semibold">Upcoming session</p>
       <p className="mt-1 text-sm text-card-light-muted">{formatSlot(booking.slot_start)}</p>
 
@@ -113,6 +126,7 @@ export function UpcomingSessionCard({
           roomLabel={entranceRoomLabel}
           requiresLocation={requiresLocation}
           onRoomUnlocked={() => router.push(`/workout/${booking.id}?justUnlocked=1`)}
+          memberFirstName={memberFirstName}
         />
       ) : inUnlockWindow ? (
         <button

@@ -227,6 +227,6 @@ export const config = {
     // worker script itself is always served plainly, regardless of auth
     // state — the browser's own registration fetch shouldn't ever hit a
     // redirect in place of the actual script.
-    "/((?!_next/static|_next/image|favicon.ico|sw\\.js|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|webmanifest)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sw\\.js|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|webmanifest|mp3)$).*)",
   ],
 };
