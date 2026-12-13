@@ -349,3 +349,89 @@ export function openingSoonWelcomeEmail(input: { memberName: string; gym: string
     `),
   };
 }
+
+// Pod Coach trial messages (2026-12-13). Account/service messages to every
+// trial member; the only marketing is the trial-ended offer line, which is
+// included only when the member ticked marketing consent (offerEndsAt set
+// by the caller). See notifications/trial-messages.ts.
+function formatLongDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" });
+}
+
+function firstNameOf(name: string): string {
+  return escapeHtml(name.trim().split(/\s+/)[0] || "there");
+}
+
+export function trialSetupNudgeEmail(input: { memberName: string; setupUrl: string }): EmailContent {
+  return {
+    subject: "Your Pod Coach trial is waiting",
+    html: emailShell(`
+      <p>Hi ${firstNameOf(input.memberName)},</p>
+      <p>You started your free Pod Coach trial but haven't finished setting up yet. It takes about two minutes, and your 10 days only start once you're done.</p>
+      ${ctaButton(input.setupUrl, "Finish setting up")}
+    `),
+  };
+}
+
+export function trialWelcomeEmail(input: { memberName: string; trialEndsAt: string; appUrl: string }): EmailContent {
+  return {
+    subject: "Your 10-day Pod Coach trial has started",
+    html: emailShell(`
+      <p>Hi ${firstNameOf(input.memberName)},</p>
+      <p>Your Pod Coach trial runs until <strong>${formatLongDate(input.trialEndsAt)}</strong>. Here's what to try first:</p>
+      <ul>
+        <li><strong>Today's workout:</strong> open it before your next session and Pod Coach sets your exercises, sets and weights.</li>
+        <li><strong>Train anywhere:</strong> workouts at home or in the park are tracked too, from <strong>Start a workout</strong>.</li>
+        <li><strong>Log every set:</strong> Pod Coach uses how hard it felt to set next time's weights.</li>
+      </ul>
+      ${ctaButton(input.appUrl, "Open Pod Coach")}
+    `),
+  };
+}
+
+export function trialDay4Email(input: { memberName: string; appUrl: string }): EmailContent {
+  return {
+    subject: "How's Pod Coach going?",
+    html: emailShell(`
+      <p>Hi ${firstNameOf(input.memberName)},</p>
+      <p>You're a few days into your Pod Coach trial. A few things worth trying before it ends:</p>
+      <ul>
+        <li><strong>Ask the coach:</strong> the chat answers questions about your plan, technique and food.</li>
+        <li><strong>Change today's workout:</strong> pick a focus day or build your own.</li>
+        <li><strong>Check your progress:</strong> your lifts and weigh-ins are charted under Progress.</li>
+      </ul>
+      ${ctaButton(input.appUrl, "Open Pod Coach")}
+    `),
+  };
+}
+
+export function trialTwoDaysLeftEmail(input: { memberName: string; trialEndsAt: string; membershipsUrl: string }): EmailContent {
+  return {
+    subject: "2 days left on your Pod Coach trial",
+    html: emailShell(`
+      <p>Hi ${firstNameOf(input.memberName)},</p>
+      <p>Your Pod Coach trial ends on <strong>${formatLongDate(input.trialEndsAt)}</strong>.</p>
+      <p>Pod Coach comes with every My Fit Pod membership, so if you join, your plan, history and progress carry straight on.</p>
+      ${ctaButton(input.membershipsUrl, "See memberships")}
+    `),
+  };
+}
+
+export function trialEndedEmail(input: {
+  memberName: string;
+  membershipsUrl: string;
+  offer: { percentOff: number; endsAt: string } | null;
+}): EmailContent {
+  const offerHtml = input.offer
+    ? `<p>As a thank you for trying it, you can have <strong>${input.offer.percentOff}% off your first month</strong> of any membership until ${formatLongDate(input.offer.endsAt)}. It's taken off automatically at checkout.</p>`
+    : `<p>Pod Coach comes with every My Fit Pod membership.</p>`;
+  return {
+    subject: "Your Pod Coach trial has ended",
+    html: emailShell(`
+      <p>Hi ${firstNameOf(input.memberName)},</p>
+      <p>Your 10-day Pod Coach trial has ended. Your workout history and progress are saved, so they'll be waiting if you come back.</p>
+      ${offerHtml}
+      ${ctaButton(input.membershipsUrl, "See memberships")}
+    `),
+  };
+}

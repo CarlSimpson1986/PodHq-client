@@ -7,6 +7,7 @@ import { getMembershipTierById } from "@/lib/data/catalog";
 import { findApplicablePromoCode, redeemPromoCode, applyDiscount } from "@/lib/data/promo-codes";
 import { checkoutMembershipSchema } from "@/lib/validation/checkout-membership";
 import { membershipPriceFor } from "@/lib/pricing";
+import { getTrialOffer, ensureTrialCoupon } from "@/lib/coach/trial-offer";
 
 export async function POST(request: NextRequest) {
   const session = await createSessionClient();
@@ -103,11 +104,20 @@ export async function POST(request: NextRequest) {
     priceGBP = applyDiscount(tier.priceGBP, promoCode);
   }
 
+  // Pod Coach trial offer (2026-12-13): 20% off the first payment only,
+  // automatic within 7 days of the trial ending, for a member who has
+  // never had a membership. A promo code replaces it rather than stacking.
+  let trialCouponId: string | null = null;
+  if (!parsed.data.promoCode && (await getTrialOffer(member))) {
+    trialCouponId = await ensureTrialCoupon(stripe, stripeOptions);
+  }
+
   const origin = request.nextUrl.origin;
   const checkoutSession = await stripe.checkout.sessions.create(
     {
       mode: "subscription",
       payment_method_types: ["card"],
+      ...(trialCouponId ? { discounts: [{ coupon: trialCouponId }] } : {}),
       line_items: [
         {
           quantity: 1,

@@ -16,4 +16,9 @@ export type NotificationEventType =
   | "professional_inquiry"
   | "account_deletion_requested"
   | "staff_unlock_failed"
-  | "opening_soon_welcome";
+  | "opening_soon_welcome"
+  | "trial_setup_nudge"
+  | "trial_welcome"
+  | "trial_day4"
+  | "trial_two_days_left"
+  | "trial_ended";

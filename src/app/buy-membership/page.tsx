@@ -8,6 +8,7 @@ import { GuestGymPicker } from "@/components/guest-gym-picker";
 import { PageHero } from "@/components/page-hero";
 import { HomeIcon } from "@/components/icons";
 import { NoMemberProfile } from "@/components/no-member-profile";
+import { getTrialOffer } from "@/lib/coach/trial-offer";
 
 function isGymName(value: string): value is (typeof GYM_NAMES)[number] {
   return (GYM_NAMES as readonly string[]).includes(value);
@@ -53,14 +54,18 @@ export default async function BuyMembershipPage({ searchParams }: { searchParams
     return <NoMemberProfile />;
   }
 
-  const [activeMembership, membershipTiers] = await Promise.all([getActiveMembership(member.id), getMembershipTiers(member.gym)]);
+  const [activeMembership, membershipTiers, trialOffer] = await Promise.all([
+    getActiveMembership(member.id),
+    getMembershipTiers(member.gym),
+    getTrialOffer(member),
+  ]);
 
   return (
     <main className="flex min-h-full flex-1 flex-col">
       <PageHero title="Buy membership" subtitle="A monthly credit allowance, billed automatically." icon={HomeIcon} iconHref="/" />
       <div className="flex-1 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md card-light p-6">
-          <BuyMembershipList tiers={membershipTiers} currentTierId={activeMembership?.tier_id ?? null} foundingMember={member.founding_member} />
+          <BuyMembershipList tiers={membershipTiers} currentTierId={activeMembership?.tier_id ?? null} foundingMember={member.founding_member} trialOffer={trialOffer} />
         </div>
       </div>
     </main>

@@ -20,6 +20,7 @@ export function BuyMembershipList({
   currentTierId,
   foundingMember = false,
   guest = false,
+  trialOffer = null,
 }: {
   tiers: MembershipTier[];
   // Shows the tier's founding price where one is set (src/lib/pricing.ts).
@@ -28,6 +29,9 @@ export function BuyMembershipList({
   // Signed-out browsing (Apple guideline 5.1.1(v)) — prices only, with a
   // sign-in link in place of Subscribe; no promo code or booking link.
   guest?: boolean;
+  // Pod Coach trial offer (trial-offer.ts): applied automatically at
+  // checkout unless a promo code is entered.
+  trialOffer?: { percentOff: number; endsAt: string } | null;
 }) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,8 +64,20 @@ export function BuyMembershipList({
     }
   }
 
+  const offerActive = trialOffer && !promoCode.trim();
+
   return (
     <div className="space-y-3">
+      {trialOffer && (
+        <div className="rounded-xl border border-card-light-foreground p-4">
+          <p className="text-base font-semibold">{trialOffer.percentOff}% off your first month</p>
+          <p className="mt-1 text-sm text-card-light-muted">
+            Your Pod Coach trial offer, taken off automatically at checkout. Ends{" "}
+            {new Date(trialOffer.endsAt).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" })}.
+            Later months are full price. A promo code replaces this offer.
+          </p>
+        </div>
+      )}
       {!guest && (
         <div>
           <label className="mb-1 block text-xs font-medium text-card-light-muted">Have a promo code?</label>
@@ -117,6 +133,11 @@ export function BuyMembershipList({
                   </p>
                 );
               })()}
+              {offerActive && (
+                <p className="text-sm font-medium text-card-light-foreground">
+                  First month £{(membershipPriceFor(tier, { foundingMember }) * (1 - trialOffer.percentOff / 100)).toFixed(2)}
+                </p>
+              )}
               <p className="text-sm text-card-light-muted">{tier.label}</p>
             </div>
             {guest ? (

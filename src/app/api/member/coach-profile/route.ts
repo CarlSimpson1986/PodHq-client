@@ -6,6 +6,7 @@ import { createCoachProfile } from "@/lib/coach/coach-profile";
 import { coachProfileSchema } from "@/lib/validation/coach-profile";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { TRIAL_LENGTH_DAYS } from "@/lib/coach/trial-state";
+import { sendTrialMessage } from "@/lib/notifications/trial-messages";
 
 export async function POST(request: Request) {
   const session = await createSessionClient();
@@ -98,6 +99,13 @@ export async function POST(request: Request) {
     const { error: memberUpdateError } = await admin.from("members").update(memberUpdate).eq("id", member.id);
     if (memberUpdateError) {
       console.error("[coach-profile] failed to update member trial/consent state", { error: memberUpdateError.message });
+    } else if (memberUpdate.trial_started_at) {
+      // Trial welcome (2026-12-13), sent the moment the 10 days start.
+      // Never throws; the daily cron retries a failed send within a day.
+      await sendTrialMessage(
+        { id: member.id, trial_started_at: memberUpdate.trial_started_at, trial_expires_at: memberUpdate.trial_expires_at, marketing_consent_at: null },
+        "trial_welcome"
+      );
     }
   }
 
