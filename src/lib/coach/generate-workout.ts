@@ -1,4 +1,4 @@
-import { EXERCISE_CATALOG, NEEDS_BENCH_KEYS, isBodyweightExercise, type CatalogExercise, type MuscleGroup } from "@/lib/coach/exercise-catalog";
+import { EXERCISE_CATALOG, MIN_LEVEL_BY_KEY, NEEDS_BENCH_KEYS, isBodyweightExercise, type CatalogExercise, type MuscleGroup } from "@/lib/coach/exercise-catalog";
 import { LADDER_ENTRY_RUNG, type LadderFamily } from "@/lib/coach/calisthenics-catalog";
 import { prescribeBodyweight, type BodyweightHistoryEntry } from "@/lib/coach/bodyweight-progression";
 import type { CoachProfile, ExerciseHistoryEntry, RecentSessionSummary, DurationFeedback } from "@/lib/coach/coach-profile";
@@ -189,6 +189,7 @@ export function generateWorkout(input: GenerateWorkoutInput): GeneratedExercise[
     lastDurationFeedback,
     excludedKeys: new Set([
       ...getInjuryExcludedKeys(profile.injuries),
+      ...getLevelExcludedKeys(profile.experience_level),
       ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
       ...(avoidedKeys ?? []),
     ]),
@@ -244,6 +245,15 @@ function injuryKeywordVariants(keyword: string): string[] {
   return variants;
 }
 
+const LEVEL_RANK: Record<ExperienceLevel, number> = { beginner: 0, intermediate: 1, advanced: 2 };
+
+// Exercises above the member's experience level — see MIN_LEVEL_BY_KEY.
+export function getLevelExcludedKeys(level: ExperienceLevel): string[] {
+  return Object.entries(MIN_LEVEL_BY_KEY)
+    .filter(([, minLevel]) => LEVEL_RANK[minLevel] > LEVEL_RANK[level])
+    .map(([key]) => key);
+}
+
 export function getInjuryExcludedKeys(injuries: string | null): string[] {
   const lower = (injuries ?? "").toLowerCase();
   return EXERCISE_CATALOG.filter((exercise) =>
@@ -283,6 +293,7 @@ function selectExercises(
 ): CatalogExercise[] {
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
+    ...getLevelExcludedKeys(profile.experience_level),
     ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
     ...(avoidedKeys ?? []),
   ]);
@@ -616,6 +627,7 @@ export function generateWorkoutTemplateSet(input: {
   const isHome = track === "home";
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
+    ...getLevelExcludedKeys(profile.experience_level),
     ...getEquipmentExcludedKeys(availableEquipment, isHome),
     ...(avoidedKeys ?? []),
   ]);
@@ -692,6 +704,7 @@ export function pickFocusExercises(
 ): TemplateExercisePick[] {
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
+    ...getLevelExcludedKeys(profile.experience_level),
     ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
     ...(avoidedKeys ?? []),
   ]);

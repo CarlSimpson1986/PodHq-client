@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   generateWorkout,
   getInjuryExcludedKeys,
+  getLevelExcludedKeys,
   getEquipmentExcludedKeys,
   generateWorkoutTemplateSet,
   instantiateTemplate,
@@ -11,7 +12,7 @@ import {
   planExercise,
 } from "./generate-workout";
 import type { CoachProfile } from "./coach-profile";
-import { EXERCISE_CATALOG, PENDING_REVIEW_EXERCISES, NEEDS_BENCH_KEYS } from "./exercise-catalog";
+import { EXERCISE_CATALOG, PENDING_REVIEW_EXERCISES, NEEDS_BENCH_KEYS, MIN_LEVEL_BY_KEY } from "./exercise-catalog";
 import { CALISTHENICS_EXERCISES, LADDER_FAMILIES, LADDER_ENTRY_RUNG } from "./calisthenics-catalog";
 import { NEW_EXERCISES } from "./new-exercises";
 
@@ -59,10 +60,11 @@ describe("generateWorkout — RPE-based weight progression", () => {
   it("increases weight ~8% after an Easy set for a beginner", () => {
     const result = generateWorkout({
       profile: profile({ experience_level: "beginner" }),
-      history: [{ exerciseKey: "barbell_bench_press", lastWeightKg: 40, lastRpe: 2, lastRestActualSeconds: null, lastRestPrescribedSeconds: null }],
+      history: [{ exerciseKey: "dumbbell_shoulder_press", lastWeightKg: 40, lastRpe: 2, lastRestActualSeconds: null, lastRestPrescribedSeconds: null }],
       lastSession: null,
     });
-    const exercise = result.find((e) => e.key === "barbell_bench_press")!;
+    // Beginners get no barbell lifts (MIN_LEVEL_BY_KEY), so a dumbbell press.
+    const exercise = result.find((e) => e.key === "dumbbell_shoulder_press")!;
     // 40 * 1.08 = 43.2, rounds to the nearest 1.25kg plate increment.
     expect(exercise.weightTargetKg).toBe(43.75);
   });
@@ -116,7 +118,7 @@ describe("generateWorkout — RPE-based weight progression", () => {
   // doing this exercise on.
   it("weight target is genuinely blank (null) the first time a member does an exercise, regardless of experience level", () => {
     const result = generateWorkout({ profile: profile({ experience_level: "beginner" }), history: [], lastSession: null });
-    const exercise = result.find((e) => e.key === "barbell_bench_press")!;
+    const exercise = result.find((e) => e.key === "dumbbell_shoulder_press")!;
     expect(exercise.weightTargetKg).toBeNull();
   });
 });
@@ -909,5 +911,41 @@ describe("planExercise for bodyweight moves", () => {
     expect(planned.repsTarget).toBe(10);
     expect(planned.durationSecondsTarget).toBeNull();
     expect(planned.suggestedExerciseKey).toBeNull();
+  });
+});
+
+describe("exercise levels (2026-12-13)", () => {
+  it("hides intermediate moves from beginners and advanced moves from intermediates", () => {
+    const beginner = new Set(getLevelExcludedKeys("beginner"));
+    const intermediate = new Set(getLevelExcludedKeys("intermediate"));
+    expect(beginner.has("barbell_squat")).toBe(true);
+    expect(beginner.has("kettlebell_power_clean_and_press")).toBe(true);
+    expect(intermediate.has("barbell_squat")).toBe(false);
+    expect(intermediate.has("kettlebell_power_clean_and_press")).toBe(true);
+    expect(getLevelExcludedKeys("advanced")).toEqual([]);
+  });
+
+  it("only levels real, non-ladder exercises (ladders gate themselves)", () => {
+    const byKey = new Map(EXERCISE_CATALOG.map((e) => [e.key, e]));
+    for (const key of Object.keys(MIN_LEVEL_BY_KEY)) {
+      expect(byKey.has(key)).toBe(true);
+      expect(byKey.get(key)?.ladder).toBeUndefined();
+    }
+  });
+
+  it("never gives a beginner an above-level exercise, at a pod or at home", () => {
+    const beginner = new Set(getLevelExcludedKeys("beginner"));
+    for (const track of ["pod", "home"] as const) {
+      const templates = generateWorkoutTemplateSet({
+        profile: profile({ experience_level: "beginner" }),
+        availableEquipment: track === "home" ? ["dumbbells", "kettlebells", "bench", "pull_up_bar"] : [],
+        activeBlock: { blockType: "strength", startedAt: "2026-01-01T00:00:00.000Z" },
+        track,
+        now: new Date("2026-01-02T12:00:00.000Z"),
+      });
+      const keys = templates.flatMap((t) => t.exercises.map((e) => e.key));
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.filter((key) => beginner.has(key))).toEqual([]);
+    }
   });
 });

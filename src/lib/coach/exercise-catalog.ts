@@ -108,6 +108,56 @@ export const NEEDS_BENCH_KEYS: ReadonlySet<string> = new Set([
   "kettlebell_goblet_box_squat",
 ]);
 
+// Minimum experience level for exercises that are risky to learn alone
+// (2026-12-13). The gyms are unmanned, so a beginner never gets a heavy
+// barbell lift with no spotter or coach, a ballistic kettlebell move, or a
+// jumping/hanging move that assumes a base of strength; they get the
+// dumbbell, machine and cable versions instead. Absent = any level.
+// Calisthenics ladder exercises aren't listed: their entry rung by
+// experience and one-step level-ups already gate them.
+export const MIN_LEVEL_BY_KEY: Readonly<Record<string, "intermediate" | "advanced">> = {
+  // Free-weight barbell lifts
+  barbell_squat: "intermediate",
+  barbell_front_squat: "intermediate",
+  barbell_box_squat_full_sit: "intermediate",
+  barbell_box_squat_tap_and_go: "intermediate",
+  barbell_bench_press: "intermediate",
+  barbell_incline_bench_press: "intermediate",
+  barbell_deadlift: "intermediate",
+  romanian_deadlift: "intermediate",
+  barbell_deficit_romanian_deadlift: "intermediate",
+  barbell_overhead_press: "intermediate",
+  barbell_bent_over_row: "intermediate",
+  barbell_bent_over_row_supinated: "intermediate",
+  barbell_walking_lunge: "intermediate",
+  barbell_step_up: "intermediate",
+  barbell_split_squat: "intermediate",
+  barbell_alternating_reverse_lunge: "intermediate",
+  // Harder dumbbell/cable patterns
+  dumbbell_bulgarian_split_squat: "intermediate",
+  dumbbell_deficit_reverse_lunge: "intermediate",
+  dumbbell_pullover: "intermediate",
+  dumbbell_skull_crusher: "intermediate",
+  cable_single_leg_romanian_deadlift: "intermediate",
+  // Kettlebell ballistics and skill lifts
+  kettlebell_double_arm_swing: "intermediate",
+  kettlebell_alternating_swing: "intermediate",
+  kettlebell_single_arm_swing: "intermediate",
+  kettlebell_double_arm_clean: "intermediate",
+  kettlebell_bottoms_up_press: "intermediate",
+  kettlebell_high_plank_drag: "intermediate",
+  kettlebell_power_clean_and_press: "advanced",
+  kettlebell_squat_clean_and_press: "advanced",
+  // Jumping, hanging and lower-back-loading bodyweight moves
+  burpee: "intermediate",
+  jump_squats: "intermediate",
+  skater_jump: "intermediate",
+  hanging_leg_raise: "intermediate",
+  lying_leg_raises: "intermediate",
+  windscreen_wipers: "intermediate",
+  diamond_push_up: "intermediate",
+};
+
 // Bodyweight exercises (no kit, or only something to hang from or push up
 // on) get reps/seconds progression instead of weight progression — see
 // bodyweight-progression.ts. Conditioning moves count too: they're

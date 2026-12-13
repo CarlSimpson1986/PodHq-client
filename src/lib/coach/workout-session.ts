@@ -4,6 +4,7 @@ import { getCoachProfile, getWorkoutHistory, type CoachProfile, type ExerciseHis
 import {
   generateWorkout,
   getInjuryExcludedKeys,
+  getLevelExcludedKeys,
   getEquipmentExcludedKeys,
   blockPhaseIndex,
   generateWorkoutTemplateSet,
@@ -243,8 +244,21 @@ async function getSessionEquipmentScope(sessionId: number, profile: CoachProfile
   return data?.resource_id ? getPodEquipmentScope(data.resource_id) : { list: [], strict: false };
 }
 
-function combineExcludedKeys(injuries: string | null, equipment: EquipmentScope, avoidedKeys: string[] = []): string[] {
-  return [...new Set([...getInjuryExcludedKeys(injuries), ...getEquipmentExcludedKeys(equipment.list, equipment.strict), ...avoidedKeys])];
+// A missing profile is treated as a beginner for the level filter — the
+// safe default when we don't know.
+function combineExcludedKeys(
+  profile: Pick<CoachProfile, "injuries" | "experience_level"> | null,
+  equipment: EquipmentScope,
+  avoidedKeys: string[] = []
+): string[] {
+  return [
+    ...new Set([
+      ...getInjuryExcludedKeys(profile?.injuries ?? null),
+      ...getLevelExcludedKeys(profile?.experience_level ?? "beginner"),
+      ...getEquipmentExcludedKeys(equipment.list, equipment.strict),
+      ...avoidedKeys,
+    ]),
+  ];
 }
 
 // Stage 3 (2026-08-29) — drives the pre-generation "build your own"
@@ -258,7 +272,7 @@ export async function getExcludedExerciseKeysForBooking(memberId: number, resour
   const profile = await getCoachProfile(memberId);
   const equipment = await getPodEquipmentScope(resourceId);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  return combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
+  return combineExcludedKeys(profile, equipment, avoidedKeys);
 }
 
 // Same as getExcludedExerciseKeysForBooking, for a session started away
@@ -267,7 +281,7 @@ export async function getExcludedExerciseKeysForSession(memberId: number, sessio
   const profile = await getCoachProfile(memberId);
   const equipment = await getSessionEquipmentScope(sessionId, profile);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  return combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
+  return combineExcludedKeys(profile, equipment, avoidedKeys);
 }
 
 // What the member chose on the pre-generation "choose" screen
@@ -456,9 +470,21 @@ async function resolveTemplatedPlan(
   }
   if (templates.length === 0) return null;
 
+  // A plan saved before the level rules (or before the member lowered
+  // their experience level) can hold exercises now above their level.
+  // Rebuild it once rather than keep prescribing them until next phase.
+  const aboveLevel = new Set(getLevelExcludedKeys(profile.experience_level));
+  if (templates.some((t) => t.exercises.some((e) => aboveLevel.has(e.key)))) {
+    await deleteTemplatesForTrack(memberId, track);
+    const regenerated = generateWorkoutTemplateSet({ profile, availableEquipment: equipment.list, avoidedKeys, activeBlock, track });
+    templates = await createTemplateSet(memberId, activeBlock.blockType, activeBlock.startedAt, phaseIndex, regenerated, track);
+    if (templates.length === 0) templates = await getTemplateSet(memberId, activeBlock.blockType, activeBlock.startedAt, phaseIndex, track);
+    if (templates.length === 0) return null;
+  }
+
   const usedCount = await countSessionsForTemplates(templates.map((t) => t.id));
   const chosen = templates[usedCount % templates.length];
-  const excludedKeys = new Set(combineExcludedKeys(profile.injuries, equipment, avoidedKeys));
+  const excludedKeys = new Set(combineExcludedKeys(profile, equipment, avoidedKeys));
   const plan = instantiateTemplate(chosen.exercises, profile, history, activeBlock, new Date(), lastDurationFeedback, { bodyweightHistory, excludedKeys });
   if (plan.length === 0) return null;
 
@@ -510,7 +536,7 @@ async function loadExistingSessionDetail(memberId: number, sessionId: number, eq
   const detail = await loadSessionDetail(sessionId);
   return {
     ...detail,
-    excludedExerciseKeys: combineExcludedKeys(existingProfile?.injuries ?? null, equipment, existingAvoidedKeys),
+    excludedExerciseKeys: combineExcludedKeys(existingProfile, equipment, existingAvoidedKeys),
     recoveryAdvice: await getRecoveryAdvice(memberId, sessionId),
     readinessCheck: await getReadinessCheckSafe(sessionId),
     painCaution: await getPainCautionForSession(
@@ -734,7 +760,7 @@ async function generateAndPersistSession(
   const track: TemplateTrack = target.kind === "booking" ? "pod" : "home";
   const activeBlock = await resolveActiveBlock(memberId, profile);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const allExcludedKeys = new Set(combineExcludedKeys(profile.injuries, equipment, avoidedKeys));
+  const allExcludedKeys = new Set(combineExcludedKeys(profile, equipment, avoidedKeys));
   const planOptions = { bodyweightHistory, excludedKeys: allExcludedKeys };
 
   // Stage 3 (2026-08-29) — "focus" and "custom" are member overrides for
@@ -890,7 +916,7 @@ async function generateCircuitSession(
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
   const profile = await getCoachProfile(memberId);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
+  const excludedKeys = combineExcludedKeys(profile, equipment, avoidedKeys);
 
   // Never trust the client's list wholesale, same posture as every other
   // mode — re-validated against the live catalog and injury/equipment
@@ -1015,7 +1041,7 @@ async function generateHiitSession(
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
   const profile = await getCoachProfile(memberId);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
+  const excludedKeys = combineExcludedKeys(profile, equipment, avoidedKeys);
 
   // Never trust the client's list wholesale, same posture as
   // generateCircuitSession — re-validated against the live catalog and
@@ -1329,7 +1355,7 @@ export async function swapExercise(
   // offer it.
   const equipment = await getSessionEquipmentScope(sessionId, profile ?? null);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const excludedKeys = combineExcludedKeys(profile.injuries, equipment, avoidedKeys);
+  const excludedKeys = combineExcludedKeys(profile, equipment, avoidedKeys);
   if (excludedKeys.includes(newExerciseKey)) {
     throw new Error("invalid_exercise");
   }
@@ -1386,7 +1412,7 @@ export async function avoidAndSwapExercise(
   const profile = await getCoachProfile(memberId);
   const equipment = await getSessionEquipmentScope(sessionId, profile ?? null);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
+  const excludedKeys = combineExcludedKeys(profile, equipment, avoidedKeys);
 
   const otherKeys = detail.exercises.filter((e) => e.id !== exerciseId).map((e) => e.key);
   const candidate = EXERCISE_CATALOG.find(
@@ -1509,7 +1535,7 @@ export async function applyRecoveryAdjustment(memberId: number, sessionId: numbe
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
   return {
     ...updated,
-    excludedExerciseKeys: combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys),
+    excludedExerciseKeys: combineExcludedKeys(profile, equipment, avoidedKeys),
     // recovery_adjusted_at is now set, so this correctly comes back as
     // "normal" (see getRecoveryAdvice's own early-return) — never
     // re-shows the reduce-today banner after it's already been applied.
@@ -1555,7 +1581,7 @@ export async function submitReadinessCheck(memberId: number, sessionId: number, 
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
   return {
     ...updated,
-    excludedExerciseKeys: combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys),
+    excludedExerciseKeys: combineExcludedKeys(profile, equipment, avoidedKeys),
     recoveryAdvice: await getRecoveryAdvice(memberId, sessionId),
     readinessCheck: await getReadinessCheckSafe(sessionId),
     painCaution: await getPainCautionForSession(
