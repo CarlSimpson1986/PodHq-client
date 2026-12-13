@@ -158,7 +158,11 @@ export function CoachProfileEditForm({ initial }: { initial: CoachProfileEditFor
     setSaved(false);
   }
 
-  const canSubmit = form.weightKg !== "" && form.heightCm !== "" && form.age !== "" && form.dailyActivityLevel !== null;
+  // Body stats and activity are optional since 2026-12-13 ("Just the
+  // essentials" trial setup); without all four there are no nutrition
+  // targets, which the Nutrition page explains. Empty means "not given",
+  // never 0.
+  const optionalNumber = (value: string) => (value.trim() === "" ? undefined : Number(value));
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -173,10 +177,10 @@ export function CoachProfileEditForm({ initial }: { initial: CoachProfileEditFor
           experienceLevel: form.experienceLevel,
           injuries: form.injuries,
           sessionsPerWeek: form.sessionsPerWeek,
-          dailyActivityLevel: form.dailyActivityLevel,
-          weightKg: Number(form.weightKg),
-          heightCm: Number(form.heightCm),
-          age: Number(form.age),
+          dailyActivityLevel: form.dailyActivityLevel ?? undefined,
+          weightKg: optionalNumber(form.weightKg),
+          heightCm: optionalNumber(form.heightCm),
+          age: optionalNumber(form.age),
           mealCountPreference: form.mealCountPreference ? Number(form.mealCountPreference) : undefined,
           foodAllergies: form.foodAllergies,
           foodPreferences: form.foodPreferences ?? undefined,
@@ -353,7 +357,7 @@ export function CoachProfileEditForm({ initial }: { initial: CoachProfileEditFor
       {error && <p className="text-sm text-danger">{error}</p>}
       {saved && <p className="text-sm text-success">Saved.</p>}
 
-      <button type="submit" disabled={!canSubmit || loading} className={buttonClass}>
+      <button type="submit" disabled={loading} className={buttonClass}>
         {loading ? "Saving..." : "Save changes"}
       </button>
     </form>

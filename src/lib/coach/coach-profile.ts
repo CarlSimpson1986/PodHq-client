@@ -1,6 +1,8 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Goal, ExperienceLevel, FoodPreference, NutritionTrackingMode, DailyActivityLevel } from "@/lib/coach/types";
+import { EXERCISE_CATALOG, isBodyweightExercise } from "@/lib/coach/exercise-catalog";
+import type { BodyweightHistoryEntry } from "@/lib/coach/bodyweight-progression";
+import type { Goal, ExperienceLevel, FoodPreference, NutritionTrackingMode, DailyActivityLevel, HomeKitType } from "@/lib/coach/types";
 
 export interface CoachProfile {
   id: number;
@@ -29,6 +31,9 @@ export interface CoachProfile {
   food_allergies: string | null;
   food_preferences: FoodPreference | null;
   nutrition_tracking_mode: NutritionTrackingMode;
+  // Kit the member has away from the pod (2026-12-13, 0118). Null = never
+  // asked; [] = bodyweight only. See getEquipmentExcludedKeys' strict mode.
+  home_equipment: HomeKitType[] | null;
 }
 
 // Same session-verified-first, admin-client-second pattern as every other
@@ -50,19 +55,20 @@ export interface CoachProfileInput {
   // Required on write (validated by coachProfileSchema) — Mifflin-St Jeor
   // BMR needs all three. CoachProfile's read-side type keeps these
   // nullable since the DB columns themselves stay nullable.
-  weightKg: number;
-  heightCm: number;
-  age: number;
-  dailyActivityLevel: DailyActivityLevel;
+  // null when skipped ("Just the essentials" trial setup, 2026-12-13).
+  weightKg: number | null;
+  heightCm: number | null;
+  age: number | null;
+  dailyActivityLevel: DailyActivityLevel | null;
   mealCountPreference: number | null;
   foodAllergies: string | null;
   foodPreferences: FoodPreference | null;
   nutritionTrackingMode: NutritionTrackingMode;
 }
 
-// One-shot onboarding submission — no partial-save concept (unlike the
-// /access flow's per-step pages), since a coach profile isn't useful to
-// read until every field is answered.
+// One-shot onboarding/profile-edit submission (upserts every field). Body
+// stats and activity level may be null: the essentials setup skips them,
+// and nutrition targets then stay unset until they're added.
 export async function createCoachProfile(memberId: number, input: CoachProfileInput): Promise<void> {
   const admin = createAdminClient();
   const { error } = await admin.from("coach_profiles").upsert(
@@ -166,6 +172,7 @@ export async function getWorkoutHistory(
   lastSession: RecentSessionSummary | null;
   lastDurationFeedback: DurationFeedback | null;
   trends: ExerciseTrend[];
+  bodyweightHistory: BodyweightHistoryEntry[];
 }> {
   const admin = createAdminClient();
 
@@ -177,7 +184,7 @@ export async function getWorkoutHistory(
     .limit(limit);
 
   if (sessionsError) throw new Error(sessionsError.message);
-  if (!sessions || sessions.length === 0) return { history: [], lastSession: null, lastDurationFeedback: null, trends: [] };
+  if (!sessions || sessions.length === 0) return { history: [], lastSession: null, lastDurationFeedback: null, trends: [], bodyweightHistory: [] };
 
   // The most recent session's own feedback, regardless of whether it (or
   // any session) has exercises to build the rest of this function's
@@ -192,12 +199,12 @@ export async function getWorkoutHistory(
     .in("session_id", sessionIds);
 
   if (exercisesError) throw new Error(exercisesError.message);
-  if (!exercises || exercises.length === 0) return { history: [], lastSession: null, lastDurationFeedback, trends: [] };
+  if (!exercises || exercises.length === 0) return { history: [], lastSession: null, lastDurationFeedback, trends: [], bodyweightHistory: [] };
 
   const exerciseIds = exercises.map((e) => e.id);
   const { data: sets, error: setsError } = await admin
     .from("workout_sets")
-    .select("exercise_id, set_number, weight_actual_kg, reps_actual, rpe, rest_actual_seconds, completed_at")
+    .select("exercise_id, set_number, weight_actual_kg, reps_actual, rpe, rest_actual_seconds, completed_at, reps_target, duration_seconds, duration_actual_seconds")
     .in("exercise_id", exerciseIds)
     .not("completed_at", "is", null);
 
@@ -319,11 +326,39 @@ export async function getWorkoutHistory(
   }
   const trends: ExerciseTrend[] = [...trendAppearancesByKey.entries()].map(([exerciseKey, appearances]) => ({ exerciseKey, appearances }));
 
+  // Fourth pass (2026-12-13), for bodyweight progression: the most recent
+  // appearance of each bodyweight exercise with real reps or seconds logged,
+  // plus how recent it was (sessionRank), which ladder substitution uses to
+  // find the rung a member last did. Weight is ignored here entirely: a
+  // bodyweight set has none to progress.
+  const bodyweightKeys = new Set(EXERCISE_CATALOG.filter((e) => isBodyweightExercise(e)).map((e) => e.key));
+  const bodyweightByKey = new Map<string, BodyweightHistoryEntry>();
+  sessions.forEach((session, sessionRank) => {
+    for (const exercise of exercises.filter((e) => e.session_id === session.id)) {
+      if (!bodyweightKeys.has(exercise.exercise_key) || bodyweightByKey.has(exercise.exercise_key)) continue;
+      const exerciseSets = (sets ?? []).filter((set) => set.exercise_id === exercise.id).sort((a, b) => a.set_number - b.set_number);
+      const repsActual = exerciseSets.filter((set) => set.reps_actual !== null && set.duration_actual_seconds === null).map((set) => set.reps_actual as number);
+      const secondsActual = exerciseSets.filter((set) => set.duration_actual_seconds !== null).map((set) => set.duration_actual_seconds as number);
+      if (repsActual.length === 0 && secondsActual.length === 0) continue;
+      const lastSet = exerciseSets[exerciseSets.length - 1];
+      bodyweightByKey.set(exercise.exercise_key, {
+        exerciseKey: exercise.exercise_key,
+        sessionRank,
+        repsActual,
+        secondsActual,
+        repsTarget: exerciseSets[0]?.reps_target ?? null,
+        secondsTarget: exerciseSets[0]?.duration_seconds ?? null,
+        lastRpe: lastSet?.rpe ?? null,
+      });
+    }
+  });
+
   return {
     history: [...latestByKey.values()],
     lastSession: lastSessionMuscleGroups.length > 0 ? { muscleGroups: lastSessionMuscleGroups } : null,
     lastDurationFeedback,
     trends,
+    bodyweightHistory: [...bodyweightByKey.values()],
   };
 }
 

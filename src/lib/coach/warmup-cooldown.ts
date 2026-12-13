@@ -32,6 +32,20 @@ export const WARMUP_ITEMS: WarmupCooldownItem[] = [
   { key: "hamstring_sweep", name: "Hamstring sweep", instruction: "10 each leg — dynamically stretch the hamstrings before you load them." },
 ];
 
+// Away from the pod (2026-12-13) there's no bike or treadmill, so the pulse
+// raiser is swapped for one that needs no kit. DRAFT instruction — Carl to
+// review, per this file's human-written convention.
+const HOME_PULSE_RAISER: WarmupCooldownItem = {
+  key: "warmup_march_jog",
+  name: "March or jog on the spot",
+  instruction: "2 minutes — get the blood flowing before you start.",
+};
+
+export function getWarmupItems(location: "pod" | "elsewhere"): WarmupCooldownItem[] {
+  if (location === "pod") return WARMUP_ITEMS;
+  return WARMUP_ITEMS.map((item) => (item.key === "warmup_bike_treadmill" ? HOME_PULSE_RAISER : item));
+}
+
 export const COOLDOWN_ITEMS: WarmupCooldownItem[] = [
   { key: "standing_quad_stretch", name: "Standing quad stretch", instruction: "30 seconds each leg." },
   { key: "standing_hamstring_stretch", name: "Standing hamstring stretch", instruction: "30 seconds each leg." },

@@ -14,10 +14,13 @@ export const coachProfileSchema = z.object({
   experienceLevel: z.enum(EXPERIENCE_LEVELS),
   injuries: z.string().trim().max(500).optional().or(z.literal("")),
   sessionsPerWeek: z.number().int().min(1).max(6),
-  weightKg: z.number().positive().max(400),
-  heightCm: z.number().positive().max(250),
-  age: z.number().int().min(13).max(100),
-  dailyActivityLevel: z.enum(DAILY_ACTIVITY_LEVELS),
+  // Optional since 2026-12-13: the trial's "Just the essentials" setup
+  // skips body stats and activity. Without all four, nutrition targets are
+  // simply not computed (computeNutritionTargets returns null).
+  weightKg: z.number().positive().max(400).optional(),
+  heightCm: z.number().positive().max(250).optional(),
+  age: z.number().int().min(13).max(100).optional(),
+  dailyActivityLevel: z.enum(DAILY_ACTIVITY_LEVELS).optional(),
   mealCountPreference: z.number().int().min(1).max(8).optional(),
   foodAllergies: z.string().trim().max(500).optional().or(z.literal("")),
   foodPreferences: z.enum(FOOD_PREFERENCES).optional(),

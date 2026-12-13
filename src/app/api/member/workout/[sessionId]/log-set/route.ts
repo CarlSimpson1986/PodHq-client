@@ -73,6 +73,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await logSet(parsed.data.setId, {
       repsActual: parsed.data.repsActual,
       weightActualKg: parsed.data.weightActualKg,
+      durationActualSeconds: parsed.data.durationActualSeconds,
       rpe: parsed.data.rpe,
       restActualSeconds: parsed.data.restActualSeconds,
     });

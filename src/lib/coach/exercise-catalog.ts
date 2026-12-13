@@ -1,4 +1,6 @@
 import type { EquipmentType } from "@/lib/coach/types";
+import { CALISTHENICS_EXERCISES, type LadderFamily } from "@/lib/coach/calisthenics-catalog";
+import { NEW_EXERCISES } from "@/lib/coach/new-exercises";
 
 export type MuscleGroup = "chest" | "back" | "shoulders" | "legs" | "arms" | "core" | "full_body";
 
@@ -62,6 +64,62 @@ export interface CatalogExercise {
   // resource's configured equipment). A hard exclusion in
   // generate-workout.ts's selectExercises, same tier as avoidIfInjury.
   requiredEquipment: EquipmentType | null;
+  // "hold" for timed exercises (plank, dead hang, wall sit): prescribed and
+  // logged in seconds instead of reps. Absent means reps (2026-12-13).
+  measure?: "reps" | "hold";
+  // Calisthenics ladder position (2026-12-13) — see calisthenics-catalog.ts.
+  // Absent for every exercise that isn't part of a ladder.
+  ladder?: { family: LadderFamily; rung: number };
+}
+
+// Exercises that need a bench, box or step (2026-12-13). Every pod has a
+// bench, so this only matters for a home workout with no bench ticked —
+// see getEquipmentExcludedKeys' strict mode. Calisthenics moves that use a
+// chair or sofa edge (incline push-up, bench dip, step-up) aren't listed:
+// any home has one.
+export const NEEDS_BENCH_KEYS: ReadonlySet<string> = new Set([
+  "barbell_bench_press",
+  "barbell_incline_bench_press",
+  "barbell_hip_thrust",
+  "barbell_step_up",
+  "barbell_box_squat_full_sit",
+  "barbell_box_squat_tap_and_go",
+  "barbell_deficit_romanian_deadlift",
+  "cable_single_arm_chest_supported_row",
+  "dumbbell_bench_press",
+  "incline_dumbbell_press",
+  "dumbbell_chest_fly",
+  "dumbbell_alternating_bench_press",
+  "dumbbell_alternating_incline_press",
+  "dumbbell_neutral_grip_press",
+  "dumbbell_single_arm_row",
+  "dumbbell_pullover",
+  "dumbbell_bench_supported_narrow_row",
+  "dumbbell_bench_supported_wide_row",
+  "dumbbell_prone_incline_row",
+  "dumbbell_incline_curl",
+  "dumbbell_incline_hammer_curl",
+  "dumbbell_spider_curl",
+  "dumbbell_skull_crusher",
+  "dumbbell_bulgarian_split_squat",
+  "dumbbell_alternating_step_up",
+  "dumbbell_deficit_reverse_lunge",
+  "dumbbell_hip_thrust",
+  "kettlebell_goblet_box_squat",
+]);
+
+// Bodyweight exercises (no kit, or only something to hang from or push up
+// on) get reps/seconds progression instead of weight progression — see
+// bodyweight-progression.ts. Conditioning moves count too: they're
+// bodyweight whenever they turn up in a straight-sets session.
+const BODYWEIGHT_EQUIPMENT = new Set<EquipmentType | null>([null, "pull_up_bar", "dip_bars"]);
+
+export function isBodyweightExercise(exercise: Pick<CatalogExercise, "requiredEquipment">): boolean {
+  return BODYWEIGHT_EQUIPMENT.has(exercise.requiredEquipment);
+}
+
+export function isHoldExercise(exercise: Pick<CatalogExercise, "measure">): boolean {
+  return exercise.measure === "hold";
 }
 
 // Every resistance exercise this app can generate, across every gym —
@@ -91,7 +149,7 @@ export interface CatalogExercise {
 // logged first weight becomes the real baseline for RPE-based
 // progression from their second time on. See generate-workout.ts's
 // computeWeightKg.
-export const EXERCISE_CATALOG: CatalogExercise[] = [
+const BASE_EXERCISES: CatalogExercise[] = [
   {
     key: "barbell_squat",
     name: "Barbell Squat",
@@ -259,6 +317,7 @@ export const EXERCISE_CATALOG: CatalogExercise[] = [
     isCompound: false,
     isConditioning: false,
     requiredEquipment: null,
+    measure: "hold",
   },
 
   // Added 2026-08-27 for the A/B/C workout-template rotation (see
@@ -1392,6 +1451,7 @@ export const EXERCISE_CATALOG: CatalogExercise[] = [
     isCompound: false,
     isConditioning: false,
     requiredEquipment: null,
+    measure: "hold",
   },
   {
     key: "side_plank",
@@ -1402,6 +1462,7 @@ export const EXERCISE_CATALOG: CatalogExercise[] = [
     isCompound: false,
     isConditioning: false,
     requiredEquipment: null,
+    measure: "hold",
   },
   {
     // Promoted from a clip that lost the cable_single_arm_lateral_raise
@@ -1595,6 +1656,17 @@ export const EXERCISE_CATALOG: CatalogExercise[] = [
     requiredEquipment: "pull_up_bar",
   },
 ];
+
+// Every exercise members can actually be given. Calisthenics and new entries only
+// join once their safety tip has been checked by a person (reviewed: true
+// in calisthenics-catalog.ts); until then they're invisible to generation,
+// pickers and swaps alike.
+const REVIEWABLE_EXERCISES = [...CALISTHENICS_EXERCISES, ...NEW_EXERCISES];
+export const EXERCISE_CATALOG: CatalogExercise[] = [...BASE_EXERCISES, ...REVIEWABLE_EXERCISES.filter((e) => e.reviewed)];
+
+// Drafted but not yet safety-reviewed — for the review list and podHq's
+// video picker, never for anything a member sees.
+export const PENDING_REVIEW_EXERCISES: CatalogExercise[] = REVIEWABLE_EXERCISES.filter((e) => !e.reviewed);
 
 // Start/end position photos, sourced from yuhonas/free-exercise-db
 // (Unlicense, public domain) and self-hosted under public/exercises/ —

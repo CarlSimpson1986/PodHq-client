@@ -55,8 +55,17 @@ export const THUMB_FAT_G = 15;
 // without one must NOT have it checked in its pod_resources.equipment
 // (podHq's /pods calendar-view.tsx), or hanging exercises will get
 // prescribed to members who have nothing to hang from.
-export const EQUIPMENT_TYPES = ["barbell_rack", "cable_machine", "dumbbells", "leg_extension_curl_machine", "kettlebells", "pull_up_bar"] as const;
+// dip_bars added 2026-12-13 for the calisthenics ladders (bar dips, L-sits):
+// dip bars, a dip station or parallettes. Mostly a home-kit option (see
+// coach_profiles.home_equipment); a pod only gets it if podHq ticks it.
+export const EQUIPMENT_TYPES = ["barbell_rack", "cable_machine", "dumbbells", "leg_extension_curl_machine", "kettlebells", "pull_up_bar", "dip_bars"] as const;
 export type EquipmentType = (typeof EQUIPMENT_TYPES)[number];
+
+// Home kit (2026-12-13): the pod equipment types plus things every pod has
+// but a home might not. Only ever in coach_profiles.home_equipment, never
+// in pod_resources.equipment — podHq's room picker doesn't offer them.
+export const HOME_KIT_TYPES = [...EQUIPMENT_TYPES, "bench"] as const;
+export type HomeKitType = (typeof HOME_KIT_TYPES)[number];
 
 // Daily protein target — flat 1.8g/kg bodyweight, Carl's call (2026-08-23):
 // evidence-based consensus for exercising adults is 1.4-2.2g/kg, with the

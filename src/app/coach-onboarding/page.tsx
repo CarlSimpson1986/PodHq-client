@@ -5,7 +5,7 @@ import { getCoachProfile } from "@/lib/coach/coach-profile";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { PageHero } from "@/components/page-hero";
 import { HomeIcon } from "@/components/icons";
-import { CoachOnboardingForm } from "@/components/coach-onboarding-form";
+import { CoachOnboardingFlow } from "@/components/coach-onboarding-flow";
 
 export default async function CoachOnboardingPage() {
   const session = await createSessionClient();
@@ -30,10 +30,10 @@ export default async function CoachOnboardingPage() {
 
   return (
     <main className="flex min-h-full flex-1 flex-col">
-      <PageHero title="Set up your Premium profile" subtitle="A few questions, one time only." icon={HomeIcon} iconHref="/" />
+      <PageHero title="Your free Premium trial" subtitle="Here's what you get, then a quick setup." icon={HomeIcon} iconHref="/" />
       <div className="flex-1 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md card-light p-6">
-          <CoachOnboardingForm />
+          <CoachOnboardingFlow />
         </div>
       </div>
     </main>

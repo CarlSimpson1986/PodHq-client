@@ -101,6 +101,8 @@ export interface LastSessionSet {
   // those), so this is what the card falls back to for its round preview.
   repsTarget: number | null;
   weightTargetKg: number | null;
+  // Timed holds (plank, wall sit — 2026-12-13): seconds held, null otherwise.
+  durationActualSeconds: number | null;
 }
 
 export interface LastSessionExercise {
@@ -185,7 +187,7 @@ async function loadCompletedSessionDetail(
   const exerciseIds = exercises.map((e) => e.id);
   const { data: sets, error: setsError } = await admin
     .from("workout_sets")
-    .select("exercise_id, set_number, weight_actual_kg, reps_actual, rpe, reps_target, weight_target_kg")
+    .select("exercise_id, set_number, weight_actual_kg, reps_actual, rpe, reps_target, weight_target_kg, duration_actual_seconds")
     .in("exercise_id", exerciseIds)
     .order("set_number", { ascending: true });
   if (setsError) throw new Error(setsError.message);
@@ -200,6 +202,7 @@ async function loadCompletedSessionDetail(
       rpe: set.rpe,
       repsTarget: set.reps_target,
       weightTargetKg: set.weight_target_kg,
+      durationActualSeconds: set.duration_actual_seconds,
     });
     setsByExercise.set(set.exercise_id, list);
   }

@@ -14,7 +14,7 @@ deploy. Started as an Aylesbury Berryfields-only pilot (decided
 dropdown — see the archive below for the pilot-era stage detail.
 
 **Older history has been split into numbered archive files** —
-`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-80.md`, covering the pilot
+`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-81.md`, covering the pilot
 mechanism proof (2026-08-05) through PDK auto-link (2026-09-23) plus the
 Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04), lead nurture (2026-10-04) and the Apple resubmission round (2026-10-13) and the locked-out test member fix (2026-10-16) and the Apple guest-browsing fix (2026-11-12) and the Hove booking-length access fix (2026-10-13) —
 all split out to keep this file within Claude Code's ~15,000-character
@@ -25,7 +25,7 @@ Reference-only, not auto-loaded by CLAUDE.md; check them for full build
 history, or `git log` on this file for exact split points. Active
 content here starts at "Planned (not built): Wellhub" (2026-09-25). If
 this file grows too large again, split it the same way: move the most
-clearly finished section into `ROADMAP-ARCHIVE-80.md`, update this
+clearly finished section into `ROADMAP-ARCHIVE-82.md`, update this
 paragraph.
 
 ## Planned (not built): Wellhub check-in enforcement, Facebook ads sync — 2026-09-25
@@ -39,20 +39,6 @@ paragraph.
 ## Revert + signed-out Gift Voucher — 2026-11-14
 
 `e93c17b` (code-review fixes) reverted by `1c23409` while the App Store review account failed to sign in — it still failed with the revert live, so the code wasn't the cause (App Store Connect password didn't match; Carl reset it via `reset-appstore-review-password.mjs` + a manual `password_reset_completed` row, then signed in). Re-apply `e93c17b` after Apple's review, on Carl's go-ahead. Apple's 12 Nov 5.1.1(v) screenshot showed the signed-in Shop with three products, so `/gift-voucher` is now public too (exact path in `PUBLIC_PATHS`; `/gift-voucher/success` and `/api/checkout-voucher` stay gated): the guest Shop lists all three, and `BuyVoucherForm guest` keeps the amount picker but swaps "Go to Checkout" for "Sign in to buy". Verified on local dev: signed-out fetches (shop/gift-voucher 200, success → /login), guest voucher page renders with Sign in to buy → /login, member voucher page still has Go to Checkout and the picker works (£100 → 10 credits). tsc/eslint clean. Premium tab checked: personal coaching, no price list — account-based, left gated.
-
-## Community: challenges + leaderboard hub — 2026-12-05
-
-Phase 1 of the challenges/rewards/community plan (scoping doc in Claude Docs, "My Fit Pod — Challenges, Rewards & Community: Scoping"). Official "most sessions" challenges are created in podHQ `/challenges`; tables `challenges` + `challenge_participants` (podHQ `0109`, applied live). Members see network-wide + home-gym challenges, join/leave, and get a progress bar + standings ("First L.", joining = consent). **Progress = successful `pod_access_events` unlocks, max one per UK day**, counted at read time (`src/lib/challenges.ts`, pure scoring + tie-break in `challenge-scoring.ts`, tested). New `/community` page (Challenges | Leaderboard tabs, `?tab=`), one centred Community card with live lines replaces the Challenges/Leaderboard cards on Home and `/dashboard` (tour anchors kept, wording updated); Profile has one Community row. `/challenges`, `/challenges/[id]`, `/leaderboard` still work. Verified in local dev: create (podHQ) → list → join → progress/standings → leave. **Not verified:** real progress ticking after an unlock, podHQ Edit/End now, owner-scoped view. podHq's unapplied `0101` (`members.unlimited_access`) was deleted; staff use a normal account with credits. Next: Phase 2 friend challenges, Phase 3 points, Phase 4 challenge feeds.
-
-## Croydon "opening soon" mode — 2026-12-05
-
-Croydon added to `GYM_NAMES` so members can sign up now (socials), with no launch date set. `OPENING_SOON_GYMS` in `src/lib/gym.ts`: such a gym's `/book` shows an "opens soon" card instead of slots, and `/api/bookings` + `/api/waitlist` refuse it. **Pre-sales allowed, but only via the gym's own Stripe**: `paymentsBlockedForGym()` (stripe-config.ts) is checked at the top of all three checkout routes, before any promo code is claimed; `getGymStripeContext()` also refuses the platform-account fallback for an opening-soon gym (backstop). Rooms in podHQ `0110` (Gym Pod 60 min, Recovery Suite 45 min booked as 60-min slots, 6-22). `GYM_SIGNUP_LINKS.md` was pointing at the dead `podhq-client.vercel.app` (404) — all links moved to `www.myfitpod.app`. **Opening day:** remove Croydon from `OPENING_SOON_GYMS`, push. Pending: Sahir's Stripe Connect. (Catalog done 12-05. **PDK doors + GPS live 12-07**, podHq `0112` / its history #76: all three doors opened through the PDK unlock path; unlock now needs the member within 300 m.)
-
-**2026-12-06 — thank-you email for opening-soon signups.** `sendOpeningSoonWelcome()` (`src/lib/notifications/opening-soon-welcome.ts`) runs in the same first-confirmed-sign-in hooks as the Brevo lead sync (confirm-email, complete-callback). Every confirmed signup at an `OPENING_SOON_GYMS` gym, consent or not (Carl's call; plain account message, no offer). Croydon has no own Resend, so it goes via the shared fallback (Aylesbury's account). Once-only via a `notification_log` "sent" check (event `opening_soon_welcome`), no schema change. Copy promises an email when booking opens: **send one on opening day**. Still open: Brevo `no_config` is treated as synced, so Croydon consenting leads never reach Brevo even after it's connected. Verified live same day (Carl's Croydon test account; Zoho filed both the Supabase confirm and the thank-you under Notifications). Also fixed: the guided tour stopped at Book step 2 for an opening-soon gym because `#tour-book-slots` (slot list) isn't rendered there; the "opens soon" card now carries that id plus `data-opening-soon`, and `TourRunner` swaps in the step's `openingSoonPopover`. Signup's single Name box replaced by First/Last name (`given-name`/`family-name` autofill) after a phone signup saved "Carl Carl Simpson" (cause not proven; nothing server-side alters the name, autofill appending is the likely source). Still sent to `/api/auth/signup` as one `name`. Home greeting now shows the first name only.
-
-## Combo packs + per-item Founding Member price + Croydon catalog — 2026-12-05
-
-podHQ `0111` (must be applied **before** this deploys: both apps select `catalog_items.founding_price_gbp`). Pricing rules now live in `src/lib/pricing.ts` (tested): Founding Member pays the item's `founding_price_gbp` if set (packs and memberships), else the old rule (20% off packs, none on memberships, so Hove is unchanged); subscriber 10% off network-eligible packs unchanged; promo code still wins from full price. Buy pages preview the same price. **Combo packs** (pack with `credits_secondary`): checkout + podHQ staff sell/saved-card send `creditsSecondary`/`creditTypeSecondary` metadata; webhook `grantSecondaryPurchaseCredit()` adds the second row (`<event>:secondary`), podHQ comp grants both. **Refund bug fixed**: `charge.refunded` used `.maybeSingle()` on the payment intent, which errored for any combo (two rows) so combo-membership refunds never landed; now reverses every row (`<event>`, `<event>:1`...). Croydon's 15 items seeded from Carl's list (bracket = founding price; PT/intro have founding = full price). Not verified live: a real combo purchase/refund.
 
 ## iPhone: Pod Assist / Pod Coach icon under the status bar — 2026-12-07
 
@@ -77,3 +63,13 @@ After a door really unlocks, a full-screen welcome (`unlock-welcome.tsx`: padloc
 Signup's existing-account check and `/api/account/delete-request` used `listUsers({ perPage: 1000 })`, so they only saw the first 1000 users in the shared project. Now `findAuthUserIdByEmail()` (`src/lib/auth/find-auth-user.ts`, tested) calls podHq's `0116` RPC. podHq `0115` restores the 3-hour refund cut-off the UI already promised. vitest 257. Full audit: podHq history #80.
 
 **2026-12-13 (later) — unlock timings + waitlist cron.** `/api/unlock` stores per-step ms (incl. the phone's GPS time via the new shared `src/lib/unlock-location.ts`, and podHQ's PDK steps) in `pod_access_events.timings_ms` (podHq `0117`, its history #81). Waitlist expiry cron now every 5 minutes (Pro plan), skipping past slots.
+
+## Pod Coach trial onboarding + track any workout + calisthenics — 2026-12-13
+
+**Trial onboarding:** starting the trial shows a 5-card Premium walkthrough (`premium-walkthrough.tsx`), then "Personalise it" (full form) or "Just the essentials" (goal, experience, injuries, sessions/week, consent; body stats later for nutrition targets). Back from question 1 returns to the setup choice.
+
+**Track any workout:** `/workout/start` ("At My Fit Pod" → booking, "Somewhere else" → kit picker incl. home-only "Bench, box or sturdy step"). Elsewhere sessions have no booking (`location='elsewhere'`), use strict kit (empty = bodyweight; no bench = 28 `NEEDS_BENCH_KEYS` excluded), their own home A/B/C (`workout_templates.track`), resume within 12h, and live at `/workout/session/[id]`. Home warm-up swaps bike/treadmill for march/jog. podHq `0118` (applied live).
+
+**Calisthenics:** 48 exercises in ladders (`calisthenics-catalog.ts`) + Dumbbell Floor Press/Bent-Over Row (`new-exercises.ts`), all tips approved by Carl. Bodyweight double progression (`bodyweight-progression.ts`): reps 8-15 (5-10 strength), holds 20-60s; level-up/step-down suggestions; entry rung by experience. Bodyweight sets log reps only, holds log seconds; history shows "8, 8, 8 reps". Service worker skipped in dev (stale chunks).
+
+**Verified** locally (webpack dev server; Turbopack failed on low memory): both onboarding Back paths + essentials submit, dumbbell/bench/no-bench/bodyweight home sessions, swap, logging, focus day, separate rotations. vitest 291. **Not yet:** a booked pod workout clicked through; Today's Mission doesn't count home sessions; no saved workouts; trial messages (step 3), PAYG add-on (step 4).

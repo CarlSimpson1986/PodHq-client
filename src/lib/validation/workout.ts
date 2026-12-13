@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MUSCLE_GROUPS } from "@/lib/coach/exercise-catalog";
-import { READINESS_LEVELS } from "@/lib/coach/types";
+import { READINESS_LEVELS, HOME_KIT_TYPES } from "@/lib/coach/types";
 
 // Stage 3 (2026-08-29) — mode defaults to "default" so the pre-existing
 // caller shape (just a bookingId, no mode/picks) keeps working unchanged.
@@ -27,9 +27,12 @@ const amrapExerciseSchema = z.object({
   weightKg: z.number().min(0).max(500).optional(),
 });
 
+// bookingId for a booked pod session, or sessionId for one started away
+// from the pod (2026-12-13, "track any workout") — exactly one of the two.
 export const generateWorkoutSchema = z
   .object({
-    bookingId: z.number().int().positive(),
+    bookingId: z.number().int().positive().optional(),
+    sessionId: z.number().int().positive().optional(),
     mode: z.enum(["default", "focus", "custom", "custom-amrap", "custom-rft", "custom-hiit"]).default("default"),
     focusMuscleGroups: z.array(z.enum(MUSCLE_GROUPS)).min(1).max(2).optional(),
     customExerciseKeys: z.array(z.string().min(1).max(100)).min(1).max(6).optional(),
@@ -58,6 +61,10 @@ export const generateWorkoutSchema = z
     restSeconds: z.number().int().min(0).max(300).optional(),
     restBetweenRoundsSeconds: z.number().int().min(0).max(300).optional(),
     hiitExerciseKeys: z.array(z.string().min(1).max(100)).min(1).max(6).optional(),
+  })
+  .refine((data) => (data.bookingId === undefined) !== (data.sessionId === undefined), {
+    message: "Exactly one of bookingId or sessionId is required.",
+    path: ["bookingId"],
   })
   // A chosen mode must actually carry its own picks — without this, a
   // request could claim mode "focus" with no focusMuscleGroups and the
@@ -128,17 +135,28 @@ export const generateWorkoutSchema = z
 // rpe is optional — asked once per exercise, on its last set, not on
 // every set (matches Zing's own placement of the RPE prompt, confirmed
 // via the screenshot walkthrough this session).
-export const logSetSchema = z.object({
-  setId: z.number().int().positive(),
-  repsActual: z.number().int().min(0).max(100),
-  weightActualKg: z.number().min(0).max(500),
-  rpe: z.number().int().min(1).max(5).optional(),
-  // Real elapsed seconds since the rest phase before this set began —
-  // capped generously (an hour), not at the prescribed max, since a
-  // member genuinely leaving the app mid-rest is real data too, not a
-  // client bug to reject.
-  restActualSeconds: z.number().int().min(0).max(3600).optional(),
-});
+// 2026-12-13: a set is now one of three shapes — weighted (reps + weight),
+// bodyweight reps (reps, no weight) or a timed hold (seconds, no reps).
+// At least one of reps/seconds is required; weight is never required, since
+// a bodyweight move has none to log.
+export const logSetSchema = z
+  .object({
+    setId: z.number().int().positive(),
+    repsActual: z.number().int().min(0).max(100).optional(),
+    weightActualKg: z.number().min(0).max(500).optional(),
+    // Seconds held for a timed set. 10 minutes covers any realistic hold.
+    durationActualSeconds: z.number().int().min(0).max(600).optional(),
+    rpe: z.number().int().min(1).max(5).optional(),
+    // Real elapsed seconds since the rest phase before this set began —
+    // capped generously (an hour), not at the prescribed max, since a
+    // member genuinely leaving the app mid-rest is real data too, not a
+    // client bug to reject.
+    restActualSeconds: z.number().int().min(0).max(3600).optional(),
+  })
+  .refine((data) => data.repsActual !== undefined || data.durationActualSeconds !== undefined, {
+    message: "repsActual or durationActualSeconds is required.",
+    path: ["repsActual"],
+  });
 
 export const swapExerciseSchema = z.object({
   exerciseId: z.number().int().positive(),
@@ -212,4 +230,10 @@ export const logHiitRepsSchema = z.object({
 // completion, feeds computeExerciseCount's next-session exercise count.
 export const durationFeedbackSchema = z.object({
   feedback: z.enum(["too_long", "too_short", "just_right"]),
+});
+
+// "Start a workout" away from the pod (2026-12-13): the kit the member has
+// with them right now. Empty means bodyweight only. Deduplicated server-side.
+export const startElsewhereSchema = z.object({
+  equipment: z.array(z.enum(HOME_KIT_TYPES)).max(HOME_KIT_TYPES.length),
 });

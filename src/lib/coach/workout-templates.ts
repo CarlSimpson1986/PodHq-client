@@ -2,6 +2,10 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { GeneratedTemplate, TemplateLetter } from "@/lib/coach/generate-workout";
 
+// "pod" = booked sessions, "home" = sessions started away from the pod
+// (2026-12-13, 0118). Each track keeps its own A/B/C set and rotation.
+export type TemplateTrack = "pod" | "home";
+
 export interface StoredTemplate {
   id: number;
   letter: TemplateLetter;
@@ -15,7 +19,13 @@ export interface StoredTemplate {
 // training_blocks.id FK — see 0067_workout_templates.sql's own comment
 // for why (the common "implicit Block 1" case has no real row to
 // reference).
-export async function getTemplateSet(memberId: number, blockType: string, blockStartedAt: string, phaseIndex: number): Promise<StoredTemplate[]> {
+export async function getTemplateSet(
+  memberId: number,
+  blockType: string,
+  blockStartedAt: string,
+  phaseIndex: number,
+  track: TemplateTrack = "pod"
+): Promise<StoredTemplate[]> {
   const admin = createAdminClient();
   const { data: templates, error } = await admin
     .from("workout_templates")
@@ -24,6 +34,7 @@ export async function getTemplateSet(memberId: number, blockType: string, blockS
     .eq("block_type", blockType)
     .eq("block_started_at", blockStartedAt)
     .eq("phase_index", phaseIndex)
+    .eq("track", track)
     .order("letter");
   if (error) throw new Error(error.message);
   if (!templates || templates.length === 0) return [];
@@ -56,7 +67,8 @@ export async function createTemplateSet(
   blockType: string,
   blockStartedAt: string,
   phaseIndex: number,
-  generated: GeneratedTemplate[]
+  generated: GeneratedTemplate[],
+  track: TemplateTrack = "pod"
 ): Promise<StoredTemplate[]> {
   const admin = createAdminClient();
   const created: StoredTemplate[] = [];
@@ -64,7 +76,7 @@ export async function createTemplateSet(
   for (const { letter, exercises } of generated) {
     const { data: row, error } = await admin
       .from("workout_templates")
-      .insert({ member_id: memberId, block_type: blockType, block_started_at: blockStartedAt, phase_index: phaseIndex, letter })
+      .insert({ member_id: memberId, block_type: blockType, block_started_at: blockStartedAt, phase_index: phaseIndex, letter, track })
       .select("id")
       .single();
 
@@ -102,4 +114,15 @@ export async function countSessionsForTemplates(templateIds: number[]): Promise<
   const { count, error } = await admin.from("workout_sessions").select("id", { count: "exact", head: true }).in("template_id", templateIds);
   if (error) throw new Error(error.message);
   return count ?? 0;
+}
+
+// Drops every template set on one track, e.g. when a member's home kit
+// changes and the home A/B/C set no longer fits it. Exercises cascade
+// (0067); sessions that used these templates keep their own logged data
+// and just lose the letter link (on delete set null), so the rotation
+// restarts at A.
+export async function deleteTemplatesForTrack(memberId: number, track: TemplateTrack): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin.from("workout_templates").delete().eq("member_id", memberId).eq("track", track);
+  if (error) throw new Error(error.message);
 }

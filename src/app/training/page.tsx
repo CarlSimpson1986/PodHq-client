@@ -80,6 +80,10 @@ export default async function TrainingPage() {
                 <p className="mt-1 text-sm text-card-light-muted">Book a session to get your next personalised workout.</p>
               </Link>
             )}
+            <Link href="/workout/start" prefetch={false} className="card-light mt-3 block p-5">
+              <p className="text-sm font-semibold">Training somewhere else today?</p>
+              <p className="mt-1 text-sm text-card-light-muted">Start a home or outdoor workout →</p>
+            </Link>
           </section>
 
           <section>

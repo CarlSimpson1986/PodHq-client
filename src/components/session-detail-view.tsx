@@ -1,4 +1,4 @@
-import type { LastSessionDetail } from "@/lib/coach/exercise-performance";
+import type { LastSessionDetail, LastSessionSet } from "@/lib/coach/exercise-performance";
 
 const RPE_LABEL: Record<number, string> = {
   1: "Effortless",
@@ -103,11 +103,14 @@ export function SessionDetailView({ session }: { session: LastSessionDetail }) {
         {session.exercises.map((exercise) => {
           const ratedSets = exercise.sets.filter((s) => s.rpe !== null);
           const topWeight = Math.max(0, ...exercise.sets.map((s) => s.weightActualKg ?? 0));
+          // No weight logged (bodyweight move or timed hold, 2026-12-13):
+          // show what was actually done instead — reps or seconds per set.
+          const summary = topWeight > 0 ? `${topWeight}kg` : bodyweightSummary(exercise.sets);
           return (
             <div key={exercise.exerciseKey} className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm">{exercise.name}</p>
-                {topWeight > 0 && <p className="text-xs text-card-light-muted">{topWeight}kg</p>}
+                {summary && <p className="text-xs text-card-light-muted">{summary}</p>}
               </div>
               <div className="flex gap-1">
                 {ratedSets.length === 0 ? (
@@ -130,4 +133,13 @@ export function SessionDetailView({ session }: { session: LastSessionDetail }) {
       </div>
     </div>
   );
+}
+
+// "10, 9, 8 reps" or "30s, 25s, 25s" for sets logged without a weight.
+function bodyweightSummary(sets: LastSessionSet[]): string | null {
+  const held = sets.map((s) => s.durationActualSeconds).filter((v): v is number => v !== null);
+  if (held.length > 0) return held.map((v) => `${v}s`).join(", ");
+  const reps = sets.map((s) => s.repsActual).filter((v): v is number => v !== null);
+  if (reps.length > 0) return `${reps.join(", ")} reps`;
+  return null;
 }

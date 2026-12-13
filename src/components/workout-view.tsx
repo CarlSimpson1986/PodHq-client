@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { RPE_SCALE } from "@/lib/coach/types";
 import {
   EXERCISE_CATALOG,
   MUSCLE_GROUPS,
+  isBodyweightExercise,
   getExerciseImages,
   getSafetyTip,
   getYoutubeVideoId,
@@ -13,7 +15,7 @@ import {
   type CatalogExercise,
   type MuscleGroup,
 } from "@/lib/coach/exercise-catalog";
-import { WARMUP_ITEMS, COOLDOWN_ITEMS } from "@/lib/coach/warmup-cooldown";
+import { getWarmupItems, COOLDOWN_ITEMS } from "@/lib/coach/warmup-cooldown";
 import { useExerciseVideoOverrides } from "@/lib/hooks/use-exercise-video-overrides";
 import { ArrowLeftIcon } from "@/components/icons";
 import { ExerciseVideo, ExerciseYoutubeEmbed, PreloadExerciseVideo } from "@/components/exercise-video";
@@ -94,6 +96,8 @@ interface WorkoutExercise {
   // describeRestChangeReason. Null for a first-time exercise or a
   // member's own explicit rest choice.
   restChangeReason: string | null;
+  // Harder/easier ladder rung the app suggests (bodyweight only).
+  suggestedExerciseKey: string | null;
   sets: WorkoutSet[];
 }
 
@@ -123,6 +127,7 @@ type PainCaution = { kind: "none" } | { kind: "reported"; painDetail: string | n
 interface WorkoutSessionDetail {
   sessionId: number;
   status: string;
+  location: "pod" | "elsewhere";
   format: "straight_sets" | "amrap" | "rounds_for_time" | "hiit";
   timeCapSeconds: number | null;
   roundsCompleted: number | null;
@@ -318,6 +323,32 @@ function hasAnyProgress(detail: WorkoutSessionDetail): boolean {
 // Same muscle group, not already excluded by injury, not already used by
 // another exercise in this session — the server independently re-checks
 // all of this on the actual swap request, this is just what's offered.
+// Level-up / step-down suggestion for a bodyweight move (2026-12-13) —
+// see bodyweight-progression.ts. The member decides; "Switch" is the same
+// swap the Swap list does, just pre-picked, so all the server-side checks
+// still apply.
+function LadderSuggestion({
+  exercise,
+  suggestedName,
+  disabled,
+  onSwitch,
+}: {
+  exercise: WorkoutExercise;
+  suggestedName: string | null;
+  disabled: boolean;
+  onSwitch: () => void;
+}) {
+  if (!suggestedName) return null;
+  return (
+    <div className="mt-3 rounded-lg bg-card-light-border/40 p-3">
+      {exercise.weightChangeReason && <p className="text-xs text-card-light-muted">{exercise.weightChangeReason}</p>}
+      <button type="button" disabled={disabled} onClick={onSwitch} className="mt-2 text-xs font-semibold underline disabled:opacity-50">
+        Switch to {suggestedName}
+      </button>
+    </div>
+  );
+}
+
 function getSwapCandidates(exercise: WorkoutExercise, detail: WorkoutSessionDetail): CatalogExercise[] {
   const usedKeys = new Set(detail.exercises.filter((e) => e.id !== exercise.id).map((e) => e.key));
   return EXERCISE_CATALOG.filter(
@@ -327,10 +358,14 @@ function getSwapCandidates(exercise: WorkoutExercise, detail: WorkoutSessionDeta
 
 export function WorkoutView({
   bookingId,
+  sessionId,
   memberName,
   justUnlocked = false,
 }: {
-  bookingId: number;
+  // A booked pod session (bookingId), or a session started away from the
+  // pod (sessionId, 2026-12-13 "track any workout"). Exactly one is given.
+  bookingId?: number;
+  sessionId?: number;
   memberName: string;
   // True only when the unlock flow's redirect set it (bookings-view.tsx/
   // upcoming-session-card.tsx, 2026-09-07) — read server-side from the
@@ -454,6 +489,8 @@ export function WorkoutView({
   const [exerciseIndex, setExerciseIndex] = useState(0);
   const [setIndex, setSetIndex] = useState(0);
   const [reps, setReps] = useState(0);
+  // Seconds held, for a timed set (plank, dead hang) — 2026-12-13.
+  const [seconds, setSeconds] = useState(0);
   // "" is a genuine blank, not 0 — the first time a member does an
   // exercise, weightTargetKg is null and this must show an empty field
   // for them to fill in, not a pre-filled "0" that reads as a real
@@ -508,6 +545,19 @@ export function WorkoutView({
   const [readinessError, setReadinessError] = useState<string | null>(null);
 
   const generateStarted = useRef(false);
+  const router = useRouter();
+  // Which session the requests below are about: a booking, or a session
+  // started elsewhere. Sent as-is in every generate/change-mode body.
+  const target = bookingId !== undefined ? { bookingId } : { sessionId };
+  const eligibleQuery = bookingId !== undefined ? `bookingId=${bookingId}` : `sessionId=${sessionId}`;
+
+  // Changing an elsewhere session's mode replaces the session (new id), so
+  // keep the URL pointing at the live one, or a refresh would 404.
+  function syncSessionUrl(newSessionId: number) {
+    if (sessionId !== undefined && newSessionId !== sessionId) {
+      router.replace(`/workout/session/${newSessionId}`);
+    }
+  }
 
   async function generate(choice: GenerateChoice) {
     setPhase("loading");
@@ -516,7 +566,7 @@ export function WorkoutView({
       const res = await fetch("/api/member/workout/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId, ...choice }),
+        body: JSON.stringify({ ...target, ...choice }),
       });
       const body = await res.json();
       if (body.status !== "ok") {
@@ -531,9 +581,11 @@ export function WorkoutView({
         return;
       }
       setDetail(body.session);
+      syncSessionUrl(body.session.sessionId);
       setIntroNarration(body.introNarration);
       const firstSet = body.session.exercises[0]?.sets[0];
       setReps(firstSet?.repsTarget ?? 0);
+      setSeconds(firstSet?.durationSeconds ?? 0);
       setWeight(firstSet?.weightTargetKg ?? "");
       // A member arriving via the unlock flow (justUnlocked) skips the
       // intro-narration screen regardless — they're already standing in
@@ -558,7 +610,7 @@ export function WorkoutView({
       const res = await fetch("/api/member/workout/change-mode", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId, ...choice }),
+        body: JSON.stringify({ ...target, ...choice }),
       });
       const body = await res.json();
       if (body.status !== "ok") {
@@ -573,9 +625,11 @@ export function WorkoutView({
         return;
       }
       setDetail(body.session);
+      syncSessionUrl(body.session.sessionId);
       setIntroNarration(body.introNarration);
       const firstSet = body.session.exercises[0]?.sets[0];
       setReps(firstSet?.repsTarget ?? 0);
+      setSeconds(firstSet?.durationSeconds ?? 0);
       setWeight(firstSet?.weightTargetKg ?? "");
       setPhase(body.introNarration ? "intro" : "overview");
     } catch {
@@ -607,7 +661,7 @@ export function WorkoutView({
     let cancelled = false;
     async function loadEligible() {
       try {
-        const res = await fetch(`/api/member/workout/eligible-exercises?bookingId=${bookingId}`);
+        const res = await fetch(`/api/member/workout/eligible-exercises?${eligibleQuery}`);
         const body = await res.json();
         if (cancelled) return;
         if (body.status !== "ok") {
@@ -623,7 +677,7 @@ export function WorkoutView({
     return () => {
       cancelled = true;
     };
-  }, [phase, customExcludedKeys, bookingId]);
+  }, [phase, customExcludedKeys, eligibleQuery]);
 
   // Auto-loops the two demonstration frames while an exercise is active —
   // "should move automatically" (2026-08-23), rather than requiring a tap.
@@ -1974,6 +2028,7 @@ export function WorkoutView({
   }
 
   const hasProgress = hasAnyProgress(detail);
+  const warmupItems = getWarmupItems(detail.location);
 
   if (phase === "overview") {
     return (
@@ -2137,7 +2192,7 @@ export function WorkoutView({
             {expandedSections.warmup && (
               <div className="space-y-3 border-t border-card-light-border p-4">
                 <ul className="space-y-2">
-                  {WARMUP_ITEMS.map((item) => (
+                  {warmupItems.map((item) => (
                     <li key={item.key} className="text-sm">
                       <span className="font-medium">{item.name}</span>{" "}
                       <span className="text-card-light-muted">— {item.instruction}</span>
@@ -2173,7 +2228,7 @@ export function WorkoutView({
                       </div>
                       <div className="flex items-center gap-3">
                         <p className="text-sm text-card-light-muted">
-                          {ex.sets.length}×{ex.sets[0]?.repsTarget}
+                          {ex.sets.length}×{ex.sets[0]?.durationSeconds != null ? `${ex.sets[0].durationSeconds}s` : ex.sets[0]?.repsTarget}
                         </p>
                         {!hasProgress && (
                           <button
@@ -2224,6 +2279,34 @@ export function WorkoutView({
                       </div>
                     </div>
                     {avoidMessage?.exerciseId === ex.id && <p className="mt-1 text-xs text-card-light-muted">{avoidMessage.text}</p>}
+                    {!hasProgress && ex.suggestedExerciseKey && (
+                      <LadderSuggestion
+                        exercise={ex}
+                        suggestedName={EXERCISE_CATALOG.find((c) => c.key === ex.suggestedExerciseKey)?.name ?? null}
+                        disabled={swapping}
+                        onSwitch={async () => {
+                          setSwapping(true);
+                          setSwapError(null);
+                          try {
+                            const res = await fetch(`/api/member/workout/${detail.sessionId}/swap-exercise`, {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ exerciseId: ex.id, newExerciseKey: ex.suggestedExerciseKey }),
+                            });
+                            const body = await res.json();
+                            if (body.status !== "ok") {
+                              setSwapError(body.message ?? "Couldn't switch that exercise.");
+                              return;
+                            }
+                            setDetail(body.session);
+                          } catch {
+                            setSwapError("Couldn't switch that exercise. Try again.");
+                          } finally {
+                            setSwapping(false);
+                          }
+                        }}
+                      />
+                    )}
                     {swappingExerciseId === ex.id && (
                       <div className="mt-3 space-y-2 border-t border-card-light-border pt-3">
                         {getSwapCandidates(ex, detail).length === 0 ? (
@@ -2307,6 +2390,7 @@ export function WorkoutView({
             setExerciseIndex(ri);
             setSetIndex(rsi);
             setReps(resumeSet?.repsTarget ?? 0);
+            setSeconds(resumeSet?.durationSeconds ?? 0);
             setWeight(resumeSet?.weightTargetKg ?? "");
             setImageFrame(0);
             setImageMissing(false);
@@ -2321,8 +2405,8 @@ export function WorkoutView({
   }
 
   if (phase === "warmup") {
-    const item = WARMUP_ITEMS[warmupItemIndex];
-    const isLastWarmupItem = warmupItemIndex === WARMUP_ITEMS.length - 1;
+    const item = warmupItems[warmupItemIndex];
+    const isLastWarmupItem = warmupItemIndex === warmupItems.length - 1;
     return (
       <div className="space-y-5">
         <div className="flex items-center justify-between">
@@ -2338,7 +2422,7 @@ export function WorkoutView({
         <SessionElapsedBadge seconds={sessionElapsedSeconds} />
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-card-light-muted">
-            {warmupItemIndex + 1} of {WARMUP_ITEMS.length}
+            {warmupItemIndex + 1} of {warmupItems.length}
           </p>
           <p className="mt-1 text-lg font-semibold">{item.name}</p>
           <p className="text-sm text-card-light-muted">{item.instruction}</p>
@@ -2347,7 +2431,7 @@ export function WorkoutView({
         <PreloadExerciseVideo
           src={
             exerciseVideoOverrides[
-              (isLastWarmupItem ? detail.exercises[0]?.key : WARMUP_ITEMS[warmupItemIndex + 1]?.key) ?? ""
+              (isLastWarmupItem ? detail.exercises[0]?.key : warmupItems[warmupItemIndex + 1]?.key) ?? ""
             ]
           }
         />
@@ -2364,6 +2448,9 @@ export function WorkoutView({
 
   const exercise = detail.exercises[exerciseIndex];
   const currentSet = exercise?.sets[setIndex];
+  const catalogEntry = EXERCISE_CATALOG.find((c) => c.key === exercise?.key);
+  const isBodyweight = catalogEntry ? isBodyweightExercise(catalogEntry) : false;
+  const isHoldSet = currentSet?.durationSeconds != null && currentSet?.repsTarget == null;
   const isLastSetOfExercise = setIndex === exercise.sets.length - 1;
   const isLastExercise = exerciseIndex === detail.exercises.length - 1;
 
@@ -2376,8 +2463,10 @@ export function WorkoutView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           setId: currentSet.id,
-          repsActual: reps,
-          weightActualKg: weight,
+          // Timed holds log seconds only; bodyweight sets log reps only (no
+          // weight to record); everything else logs reps and weight.
+          ...(isHoldSet ? { durationActualSeconds: seconds } : { repsActual: reps }),
+          ...(isHoldSet || isBodyweight ? {} : { weightActualKg: weight }),
           rpe,
           restActualSeconds: pendingRestActualSeconds ?? undefined,
         }),
@@ -2438,6 +2527,7 @@ export function WorkoutView({
       // exists to satisfy WorkoutSet's now-nullable type (Stage 2's
       // duration-based AMRAP sets), never hit in practice here.
       setReps(nextExercise.sets[0].repsTarget ?? 0);
+      setSeconds(nextExercise.sets[0].durationSeconds ?? 0);
       // A different exercise never carries over the previous one's
       // weight — reset to its own target, blank if this is also the
       // first time doing it.
@@ -2449,6 +2539,7 @@ export function WorkoutView({
       const nextSet = exercise.sets[setIndex + 1];
       setSetIndex((i) => i + 1);
       setReps(nextSet.repsTarget ?? 0);
+      setSeconds(nextSet.durationSeconds ?? 0);
       // A null target here means every set of this exercise is blank
       // (first time doing it, same exercise) — carry forward whatever
       // was just typed for the previous set rather than making the
@@ -2689,7 +2780,7 @@ export function WorkoutView({
       <div className="space-y-5 text-center">
         <ExitLink />
         <p className="text-lg font-semibold">How difficult was that set?</p>
-        <p className="text-xs text-card-light-muted">Rating your exertion helps personalise next time&apos;s weight.</p>
+        <p className="text-xs text-card-light-muted">Rating your exertion helps personalise next time&apos;s target.</p>
         <div className="space-y-2">
           {RPE_SCALE.map((r) => (
             <button
@@ -2770,33 +2861,52 @@ export function WorkoutView({
       <PreloadExerciseVideo src={exerciseVideoOverrides[detail.exercises[exerciseIndex + 1]?.key ?? ""]} />
       {safetyTip && <p className="text-sm text-card-light-muted">⚠ {safetyTip}</p>}
 
-      <div className="grid grid-cols-2 gap-4">
+      {isHoldSet ? (
         <div>
-          <label htmlFor="reps" className="mb-1.5 block text-xs text-card-light-muted">
-            Reps
+          <label htmlFor="seconds" className="mb-1.5 block text-xs text-card-light-muted">
+            Seconds held (target {currentSet?.durationSeconds}s)
           </label>
-          <input id="reps" type="number" inputMode="numeric" className={inputClass} value={reps} onChange={(e) => setReps(Number(e.target.value))} />
+          <input id="seconds" type="number" inputMode="numeric" className={inputClass} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} />
         </div>
-        <div>
-          <label htmlFor="weight" className="mb-1.5 block text-xs text-card-light-muted">
-            Weight (kg)
-          </label>
-          <input
-            id="weight"
-            type="number"
-            inputMode="decimal"
-            placeholder={weight === "" ? "Enter weight" : undefined}
-            className={inputClass}
-            value={weight}
-            onChange={(e) => setWeight(e.target.value === "" ? "" : Number(e.target.value))}
-          />
+      ) : (
+        <div className={isBodyweight ? "" : "grid grid-cols-2 gap-4"}>
+          <div>
+            <label htmlFor="reps" className="mb-1.5 block text-xs text-card-light-muted">
+              Reps
+            </label>
+            <input id="reps" type="number" inputMode="numeric" className={inputClass} value={reps} onChange={(e) => setReps(Number(e.target.value))} />
+          </div>
+          {!isBodyweight && (
+            <div>
+              <label htmlFor="weight" className="mb-1.5 block text-xs text-card-light-muted">
+                Weight (kg)
+              </label>
+              <input
+                id="weight"
+                type="number"
+                inputMode="decimal"
+                placeholder={weight === "" ? "Enter weight" : undefined}
+                className={inputClass}
+                value={weight}
+                onChange={(e) => setWeight(e.target.value === "" ? "" : Number(e.target.value))}
+              />
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
-      {currentSet?.weightTargetKg === null && (
+      {!isBodyweight && currentSet?.weightTargetKg === null && (
         <p className="text-xs text-card-light-muted">
           First time doing {exercise.name} — try a lighter warm-up set or two first to find a comfortable weight, then log what
           you actually use here. We&apos;ll suggest a starting point from here next time.
+        </p>
+      )}
+      {isBodyweight && !exercise.weightChangeReason && (
+        <p className="text-xs text-card-light-muted">
+          {isHoldSet
+            ? `First time doing ${exercise.name}: hold for as long as you can with good form, up to ${currentSet?.durationSeconds}s, and log what you managed.`
+            : `First time doing ${exercise.name}: do as many good reps as you can, up to ${currentSet?.repsTarget}, and log what you managed.`}{" "}
+          We&apos;ll set your next target from that.
         </p>
       )}
       {exercise.weightChangeReason && (
@@ -2809,7 +2919,7 @@ export function WorkoutView({
 
       <button
         type="button"
-        disabled={logging || weight === ""}
+        disabled={logging || (!isHoldSet && !isBodyweight && weight === "")}
         onClick={() => (isLastSetOfExercise ? setPhase("rpe") : logCurrentSet())}
         className={buttonClass}
       >

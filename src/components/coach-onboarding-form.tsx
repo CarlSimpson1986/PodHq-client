@@ -48,7 +48,17 @@ const DAILY_ACTIVITY_LABELS: Record<DailyActivityLevel, { title: string; subtitl
   extra_active: { title: "Extra active", subtitle: "Heavy manual labour, e.g. construction" },
 };
 
-const TOTAL_STEPS = 7;
+// Two setup paths (2026-12-13, Carl): after the Premium walkthrough a
+// member picks "Personalise it" (every question, unlocks nutrition
+// targets) or "Just the essentials" (what workouts and Pod Coach need).
+// Injuries stay in both: generated workouts use them to avoid exercises.
+// Body stats, activity and diet can be added later on the profile page.
+export type OnboardingMode = "full" | "essentials";
+type StepKey = "goal" | "experience" | "injuries" | "sessions" | "activity" | "stats" | "diet" | "consent";
+const STEPS: Record<OnboardingMode, StepKey[]> = {
+  full: ["goal", "experience", "injuries", "sessions", "activity", "stats", "diet"],
+  essentials: ["goal", "experience", "injuries", "sessions", "consent"],
+};
 
 const inputClass =
   "w-full rounded-lg border border-card-light-border bg-white px-4 py-3 text-base text-card-light-foreground placeholder:text-card-light-muted focus:border-card-light-foreground focus:outline-none";
@@ -91,9 +101,11 @@ const INITIAL_STATE: FormState = {
   agreedToPrivacy: false,
 };
 
-export function CoachOnboardingForm() {
+export function CoachOnboardingForm({ mode, onBack }: { mode: OnboardingMode; onBack?: () => void }) {
   const router = useRouter();
+  const steps = STEPS[mode];
   const [step, setStep] = useState(1);
+  const current = steps[step - 1];
   const [form, setForm] = useState<FormState>(INITIAL_STATE);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -103,13 +115,12 @@ export function CoachOnboardingForm() {
   }
 
   const canAdvance =
-    (step === 1 && form.goal !== null) ||
-    (step === 2 && form.experienceLevel !== null) ||
-    step === 3 ||
-    (step === 4 && form.sessionsPerWeek !== null) ||
-    (step === 5 && form.dailyActivityLevel !== null) ||
-    (step === 6 && form.weightKg !== "" && form.heightCm !== "" && form.age !== "") ||
-    step === 7;
+    (current === "goal" && form.goal !== null) ||
+    (current === "experience" && form.experienceLevel !== null) ||
+    current === "injuries" ||
+    (current === "sessions" && form.sessionsPerWeek !== null) ||
+    (current === "activity" && form.dailyActivityLevel !== null) ||
+    (current === "stats" && form.weightKg !== "" && form.heightCm !== "" && form.age !== "");
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -124,13 +135,17 @@ export function CoachOnboardingForm() {
           experienceLevel: form.experienceLevel,
           injuries: form.injuries,
           sessionsPerWeek: form.sessionsPerWeek,
-          dailyActivityLevel: form.dailyActivityLevel,
-          weightKg: Number(form.weightKg),
-          heightCm: Number(form.heightCm),
-          age: Number(form.age),
-          mealCountPreference: form.mealCountPreference ? Number(form.mealCountPreference) : undefined,
-          foodAllergies: form.foodAllergies,
-          foodPreferences: form.foodPreferences ?? undefined,
+          ...(mode === "full"
+            ? {
+                dailyActivityLevel: form.dailyActivityLevel,
+                weightKg: Number(form.weightKg),
+                heightCm: Number(form.heightCm),
+                age: Number(form.age),
+                mealCountPreference: form.mealCountPreference ? Number(form.mealCountPreference) : undefined,
+                foodAllergies: form.foodAllergies,
+                foodPreferences: form.foodPreferences ?? undefined,
+              }
+            : {}),
           agreedToPrivacy: form.agreedToPrivacy,
         }),
       });
@@ -148,15 +163,38 @@ export function CoachOnboardingForm() {
     }
   }
 
+  // Privacy Policy consent (2026-09-03, moved here from a separate gate the
+  // first time a member opened the Coach bubble — Carl: onboarding is a
+  // better place to ask than ambushing them later). Required to finish on
+  // both paths (injuries are health data), same wording as
+  // privacy-consent-form.tsx.
+  const privacyConsent = (
+    <label className="flex items-start gap-3 border-t border-card-light-border pt-5 text-sm text-card-light-muted">
+      <input
+        type="checkbox"
+        checked={form.agreedToPrivacy}
+        onChange={(e) => update("agreedToPrivacy", e.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 rounded border-card-light-border"
+      />
+      <span>
+        I have read and agree to the{" "}
+        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline">
+          Privacy Policy
+        </a>
+        , including Pod Coach&apos;s use of AI to generate advice from my data.
+      </span>
+    </label>
+  );
+
   return (
     <div>
       <div className="mb-6 flex gap-1.5">
-        {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
+        {steps.map((_, i) => (
           <div key={i} className={`h-1 flex-1 rounded-full ${i < step ? "bg-accent" : "bg-card-light-border"}`} />
         ))}
       </div>
 
-      {step === 1 && (
+      {current === "goal" && (
         <fieldset className="space-y-5">
           <legend className="mb-1.5 block text-base font-semibold">What&apos;s your main goal?</legend>
           <div className="space-y-2">
@@ -169,7 +207,7 @@ export function CoachOnboardingForm() {
         </fieldset>
       )}
 
-      {step === 2 && (
+      {current === "experience" && (
         <fieldset className="space-y-5">
           <legend className="mb-1.5 block text-base font-semibold">What&apos;s your current fitness level?</legend>
           <div className="space-y-2">
@@ -188,7 +226,7 @@ export function CoachOnboardingForm() {
         </fieldset>
       )}
 
-      {step === 3 && (
+      {current === "injuries" && (
         <div className="space-y-5">
           <label htmlFor="injuries" className="mb-1.5 block text-base font-semibold">
             Any injuries or limitations?
@@ -205,7 +243,7 @@ export function CoachOnboardingForm() {
         </div>
       )}
 
-      {step === 4 && (
+      {current === "sessions" && (
         <fieldset className="space-y-5">
           <legend className="mb-1.5 block text-base font-semibold">How many sessions per week?</legend>
           <div className="grid grid-cols-3 gap-2">
@@ -218,7 +256,7 @@ export function CoachOnboardingForm() {
         </fieldset>
       )}
 
-      {step === 5 && (
+      {current === "activity" && (
         <fieldset className="space-y-5">
           <legend className="mb-1.5 block text-base font-semibold">What&apos;s your day-to-day like?</legend>
           <p className="-mt-3 text-xs text-card-light-muted">Outside your pod sessions — your job and general daily activity.</p>
@@ -238,7 +276,7 @@ export function CoachOnboardingForm() {
         </fieldset>
       )}
 
-      {step === 6 && (
+      {current === "stats" && (
         <div className="space-y-5">
           <p className="text-base font-semibold">Your body stats</p>
           <p className="-mt-3 text-xs text-card-light-muted">
@@ -265,7 +303,7 @@ export function CoachOnboardingForm() {
         </div>
       )}
 
-      {step === 7 && (
+      {current === "diet" && (
         <div className="space-y-5">
           <p className="text-base font-semibold">A bit about your diet</p>
           <p className="-mt-3 text-xs text-card-light-muted">Optional — for when nutrition guidance is available.</p>
@@ -316,37 +354,29 @@ export function CoachOnboardingForm() {
             </div>
           </fieldset>
 
-          {/* Privacy Policy consent (2026-09-03, moved here from a
-              separate gate the first time a member opened the Coach
-              bubble — Carl: onboarding is a better place to ask than
-              ambushing them later). Required to finish, same wording as
-              privacy-consent-form.tsx (which this replaces for anyone who
-              completes onboarding through here). */}
-          <label className="flex items-start gap-3 border-t border-card-light-border pt-5 text-sm text-card-light-muted">
-            <input
-              type="checkbox"
-              checked={form.agreedToPrivacy}
-              onChange={(e) => update("agreedToPrivacy", e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-card-light-border"
-            />
-            I have read and agree to the{" "}
-            <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline">
-              Privacy Policy
-            </a>
-            , including Pod Coach&apos;s use of AI to generate advice from my data.
-          </label>
+          {privacyConsent}
+        </div>
+      )}
+
+      {current === "consent" && (
+        <div className="space-y-5">
+          <p className="text-base font-semibold">Nearly there</p>
+          <p className="-mt-3 text-sm text-card-light-muted">
+            You can add your body stats and diet any time in your Premium profile to unlock daily nutrition targets.
+          </p>
+          {privacyConsent}
         </div>
       )}
 
       {error && <p className="mt-4 text-sm text-danger">{error}</p>}
 
       <div className="mt-6 flex gap-3">
-        {step > 1 && (
-          <button type="button" onClick={() => setStep((s) => s - 1)} className="rounded-lg border border-card-light-border px-4 py-3 text-sm font-semibold text-card-light-foreground">
+        {(step > 1 || onBack) && (
+          <button type="button" onClick={() => (step > 1 ? setStep((s) => s - 1) : onBack?.())} className="rounded-lg border border-card-light-border px-4 py-3 text-sm font-semibold text-card-light-foreground">
             Back
           </button>
         )}
-        {step < TOTAL_STEPS ? (
+        {step < steps.length ? (
           <button type="button" disabled={!canAdvance} onClick={() => setStep((s) => s + 1)} className={buttonClass}>
             Continue
           </button>

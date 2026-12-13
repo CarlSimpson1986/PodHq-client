@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { MEALS, MEAL_LABELS, type Meal, type NutritionTrackingMode } from "@/lib/coach/types";
 import { gramsToPortions } from "@/lib/coach/portions";
 
@@ -224,10 +225,13 @@ export function NutritionView({
               )
             ) : (
               <div className="rounded-xl border border-card-light-border p-5">
-                <p className="text-sm font-semibold">Body stats needed</p>
+                <p className="text-sm font-semibold">Get your daily targets</p>
                 <p className="mt-1 text-sm text-card-light-muted">
-                  Your weight, height and age from onboarding are needed to work out your daily targets.
+                  You can log your food below already. Add your weight, height, age and daily activity, and Pod Coach will work out your calorie and protein targets too.
                 </p>
+                <Link href="/coach/profile" className="mt-3 inline-block text-sm font-semibold underline">
+                  Add my details
+                </Link>
               </div>
             )}
           </div>

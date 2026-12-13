@@ -7,9 +7,13 @@ import {
   instantiateTemplate,
   pickFocusExercises,
   getStrengthFocusLabel,
+  restrictLaddersToEntryRung,
+  planExercise,
 } from "./generate-workout";
 import type { CoachProfile } from "./coach-profile";
-import { EXERCISE_CATALOG } from "./exercise-catalog";
+import { EXERCISE_CATALOG, PENDING_REVIEW_EXERCISES, NEEDS_BENCH_KEYS } from "./exercise-catalog";
+import { CALISTHENICS_EXERCISES, LADDER_FAMILIES, LADDER_ENTRY_RUNG } from "./calisthenics-catalog";
+import { NEW_EXERCISES } from "./new-exercises";
 
 function profile(overrides: Partial<CoachProfile> = {}): CoachProfile {
   return {
@@ -28,6 +32,7 @@ function profile(overrides: Partial<CoachProfile> = {}): CoachProfile {
     food_allergies: null,
     food_preferences: null,
     nutrition_tracking_mode: "calorie_counting",
+    home_equipment: null,
     ...overrides,
   };
 }
@@ -239,7 +244,7 @@ describe("generateWorkout — rep targets by goal", () => {
   it("uses a lower rep range for strength than for muscle_gain or fitness", () => {
     const strength = generateWorkout({ profile: profile({ goal: "strength" }), history: [], lastSession: null });
     const fitness = generateWorkout({ profile: profile({ goal: "fitness" }), history: [], lastSession: null });
-    expect(strength[0].repsTarget).toBeLessThan(fitness[0].repsTarget);
+    expect(strength[0].repsTarget!).toBeLessThan(fitness[0].repsTarget!);
   });
 });
 
@@ -781,5 +786,128 @@ describe("pickFocusExercises — Stage 3 focus-day selection", () => {
   it("respects member-avoided exercises the same way generateWorkout does", () => {
     const result = pickFocusExercises(profile(), undefined, ["chest"], ["barbell_bench_press"]);
     expect(result.every((e) => e.key !== "barbell_bench_press")).toBe(true);
+  });
+});
+
+describe("calisthenics catalogue (2026-12-13)", () => {
+  it("keeps every unreviewed exercise out of the live catalogue, and every reviewed one in", () => {
+    const liveKeys = new Set(EXERCISE_CATALOG.map((e) => e.key));
+    for (const e of [...CALISTHENICS_EXERCISES, ...NEW_EXERCISES]) {
+      expect(liveKeys.has(e.key)).toBe(e.reviewed);
+    }
+    expect(PENDING_REVIEW_EXERCISES.every((e) => !liveKeys.has(e.key))).toBe(true);
+  });
+
+  it("gives an empty home kit a full-body session once calisthenics are reviewed", () => {
+    const strict = new Set(getEquipmentExcludedKeys([], true));
+    const groups = new Set(EXERCISE_CATALOG.filter((e) => !strict.has(e.key) && !e.isConditioning).map((e) => e.muscleGroup));
+    for (const group of ["chest", "back", "legs", "shoulders", "core"]) expect(groups.has(group as never)).toBe(true);
+  });
+
+  it("has unique keys that don't clash with the base catalogue", () => {
+    const keys = [...EXERCISE_CATALOG, ...PENDING_REVIEW_EXERCISES].map((e) => e.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("numbers every ladder's rungs 1..n with one muscle group per family", () => {
+    for (const family of LADDER_FAMILIES) {
+      const rungs = CALISTHENICS_EXERCISES.filter((e) => e.ladder?.family === family);
+      expect(rungs.map((e) => e.ladder!.rung).sort((a, b) => a - b)).toEqual(rungs.map((_, i) => i + 1));
+      expect(new Set(rungs.map((e) => e.muscleGroup)).size).toBe(1);
+      expect(Math.max(...Object.values(LADDER_ENTRY_RUNG[family]))).toBeLessThanOrEqual(rungs.length);
+    }
+  });
+});
+
+describe("restrictLaddersToEntryRung", () => {
+  it("gives a beginner the entry rung only, never a harder one", () => {
+    const pool = restrictLaddersToEntryRung(CALISTHENICS_EXERCISES, "beginner");
+    const push = pool.filter((e) => e.ladder?.family === "push").map((e) => e.key);
+    expect(push).toEqual(["incline_push_up"]);
+    expect(pool.some((e) => e.key === "pull_up" || e.key === "archer_push_up")).toBe(false);
+  });
+
+  it("falls back to a lower rung when the entry rung is excluded", () => {
+    const pool = restrictLaddersToEntryRung(
+      CALISTHENICS_EXERCISES.filter((e) => e.key !== "push_up"),
+      "intermediate"
+    );
+    expect(pool.filter((e) => e.ladder?.family === "push").map((e) => e.key)).toEqual(["incline_push_up"]);
+  });
+
+  it("passes exercises outside any ladder straight through", () => {
+    const pool = restrictLaddersToEntryRung(CALISTHENICS_EXERCISES, "advanced");
+    expect(pool.some((e) => e.key === "superman")).toBe(true);
+  });
+});
+
+describe("strict (home) equipment", () => {
+  it("treats an empty home kit as bodyweight only, unlike an unconfigured pod", () => {
+    expect(getEquipmentExcludedKeys([], false)).toEqual([]);
+    const strict = new Set(getEquipmentExcludedKeys([], true));
+    expect(strict.has("barbell_squat")).toBe(true);
+    expect(strict.has("plank")).toBe(false);
+  });
+
+  it("leaves out bench exercises at home unless a bench is ticked, but never at a pod", () => {
+    const homeNoBench = new Set(getEquipmentExcludedKeys(["dumbbells"], true));
+    expect(homeNoBench.has("dumbbell_bench_press")).toBe(true);
+    expect(homeNoBench.has("dumbbell_goblet_squat")).toBe(false);
+    const homeWithBench = new Set(getEquipmentExcludedKeys(["dumbbells", "bench"], true));
+    expect(homeWithBench.has("dumbbell_bench_press")).toBe(false);
+    const pod = new Set(getEquipmentExcludedKeys(["dumbbells"], false));
+    expect(pod.has("dumbbell_bench_press")).toBe(false);
+  });
+
+  it("only lists real catalogue keys as needing a bench", () => {
+    const keys = new Set([...EXERCISE_CATALOG, ...PENDING_REVIEW_EXERCISES].map((e) => e.key));
+    expect([...NEEDS_BENCH_KEYS].filter((key) => !keys.has(key))).toEqual([]);
+  });
+
+  it("builds home templates from the ticked kit only, with no conditioning moves or barbell focus days", () => {
+    const templates = generateWorkoutTemplateSet({
+      profile: profile(),
+      availableEquipment: ["dumbbells"],
+      activeBlock: { blockType: "strength", startedAt: "2026-01-01T00:00:00.000Z" },
+      track: "home",
+      now: new Date("2026-01-02T12:00:00.000Z"),
+    });
+    const keys = templates.flatMap((t) => t.exercises.map((e) => e.key));
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      const entry = EXERCISE_CATALOG.find((e) => e.key === key)!;
+      expect(entry.requiredEquipment === null || entry.requiredEquipment === "dumbbells").toBe(true);
+      expect(entry.isConditioning).toBe(false);
+    }
+  });
+});
+
+describe("planExercise for bodyweight moves", () => {
+  it("prescribes a plank as a timed hold with no weight", () => {
+    const plank = EXERCISE_CATALOG.find((e) => e.key === "plank")!;
+    const planned = planExercise(plank, {
+      profile: profile(),
+      historyByKey: new Map(),
+      bodyweightByKey: new Map(),
+      activeBlock: undefined,
+      repsTarget: 10,
+    });
+    expect(planned.repsTarget).toBeNull();
+    expect(planned.durationSecondsTarget).toBe(20);
+    expect(planned.weightTargetKg).toBeNull();
+  });
+
+  it("leaves weighted exercises on the RPE weight rule", () => {
+    const squat = EXERCISE_CATALOG.find((e) => e.key === "barbell_squat")!;
+    const planned = planExercise(squat, {
+      profile: profile(),
+      historyByKey: new Map(),
+      bodyweightByKey: new Map(),
+      activeBlock: undefined,
+      repsTarget: 10,
+    });
+    expect(planned.repsTarget).toBe(10);
+    expect(planned.durationSecondsTarget).toBeNull();
+    expect(planned.suggestedExerciseKey).toBeNull();
   });
 });

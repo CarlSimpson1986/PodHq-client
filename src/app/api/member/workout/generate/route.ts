@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { createSessionClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getMemberByAuthUserId, hasPremium } from "@/lib/data/member";
-import { getOrCreateWorkoutSession, type WorkoutChoice } from "@/lib/coach/workout-session";
+import { getOrCreateWorkoutSession, getSessionOwnerMemberId, loadElsewhereSession } from "@/lib/coach/workout-session";
+import { toWorkoutChoice } from "@/lib/coach/workout-choice";
 import { generateWorkoutSchema } from "@/lib/validation/workout";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -42,13 +43,35 @@ export async function POST(request: Request) {
     return NextResponse.json({ status: "error", message: "AI Coach requires an active trial or membership." }, { status: 403 });
   }
 
+  const choice = toWorkoutChoice(parsed.data);
+
+  // A session started away from the pod (no booking) was already generated
+  // by /start-elsewhere; this only loads it. Ownership is checked on the
+  // session itself, same IDOR-proofing as the booking path below.
+  if (parsed.data.sessionId !== undefined) {
+    const sessionId = parsed.data.sessionId;
+    try {
+      if ((await getSessionOwnerMemberId(sessionId)) !== member.id) {
+        return NextResponse.json({ status: "error", message: "Workout not found." }, { status: 404 });
+      }
+      const detail = await loadElsewhereSession(member.id, sessionId);
+      if (!detail) {
+        return NextResponse.json({ status: "error", message: "Workout not found." }, { status: 404 });
+      }
+      return NextResponse.json({ status: "ok", session: detail, introNarration: null });
+    } catch (error) {
+      console.error("[workout-generate] elsewhere load failed", { error: (error as Error).message });
+      return NextResponse.json({ status: "error", message: "Something went wrong." }, { status: 500 });
+    }
+  }
+
   // Booking must belong to this member — never trusted as-is, same
   // IDOR-proofing pattern as every other gym-scoped write in this app.
   const admin = createAdminClient();
   const { data: booking, error: bookingError } = await admin
     .from("bookings")
     .select("id, member_id, resource_id")
-    .eq("id", parsed.data.bookingId)
+    .eq("id", parsed.data.bookingId!)
     .maybeSingle();
 
   if (bookingError) {
@@ -59,30 +82,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ status: "error", message: "Booking not found." }, { status: 404 });
   }
 
-  const choice: WorkoutChoice =
-    parsed.data.mode === "focus"
-      ? { mode: "focus", focusMuscleGroups: parsed.data.focusMuscleGroups! }
-      : parsed.data.mode === "custom"
-        ? { mode: "custom", customExerciseKeys: parsed.data.customExerciseKeys!, customExerciseRests: parsed.data.customExerciseRests }
-        : parsed.data.mode === "custom-amrap"
-          ? { mode: "custom-amrap", timeCapSeconds: parsed.data.timeCapSeconds!, exercises: parsed.data.amrapExercises! }
-          : parsed.data.mode === "custom-rft"
-            ? {
-                mode: "custom-rft",
-                targetRounds: parsed.data.targetRounds!,
-                timeCapSeconds: parsed.data.timeCapSeconds!,
-                exercises: parsed.data.amrapExercises!,
-              }
-            : parsed.data.mode === "custom-hiit"
-              ? {
-                  mode: "custom-hiit",
-                  workSeconds: parsed.data.workSeconds!,
-                  restSeconds: parsed.data.restSeconds!,
-                  rounds: parsed.data.targetRounds!,
-                  restBetweenRoundsSeconds: parsed.data.restBetweenRoundsSeconds!,
-                  exerciseKeys: parsed.data.hiitExerciseKeys!,
-                }
-              : { mode: "default" };
 
   try {
     const { detail, introNarration } = await getOrCreateWorkoutSession(member.id, booking.id, booking.resource_id, member.name, choice);

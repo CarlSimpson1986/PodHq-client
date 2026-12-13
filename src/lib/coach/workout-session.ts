@@ -5,24 +5,23 @@ import {
   generateWorkout,
   getInjuryExcludedKeys,
   getEquipmentExcludedKeys,
-  computeWeightKgForBlock,
-  describeWeightChangeReason,
-  computeRestSecondsForBlock,
-  describeRestChangeReason,
   blockPhaseIndex,
   generateWorkoutTemplateSet,
   instantiateTemplate,
   pickFocusExercises,
+  planExercise,
+  repsTargetForBlock,
   type GeneratedExercise,
   type TemplateExercisePick,
 } from "@/lib/coach/generate-workout";
-import { getTemplateSet, createTemplateSet, countSessionsForTemplates } from "@/lib/coach/workout-templates";
+import { getTemplateSet, createTemplateSet, countSessionsForTemplates, deleteTemplatesForTrack, type TemplateTrack } from "@/lib/coach/workout-templates";
+import type { BodyweightHistoryEntry } from "@/lib/coach/bodyweight-progression";
 import { getAvoidedExerciseKeys, avoidExercise } from "@/lib/coach/avoided-exercises";
-import { EXERCISE_CATALOG, type MuscleGroup } from "@/lib/coach/exercise-catalog";
+import { EXERCISE_CATALOG, type CatalogExercise, type MuscleGroup } from "@/lib/coach/exercise-catalog";
 import { narrateSessionIntro, narratePostSession } from "@/lib/coach-bot";
 import { getBlockHistory } from "@/lib/coach/training-blocks";
 import { getActiveBlock } from "@/lib/coach/training-block-state";
-import { DELOAD_WEIGHT_MULTIPLIER, DECLINE_CHECK_HISTORY_LOOKBACK_SESSIONS, type BlockType, type EquipmentType } from "@/lib/coach/types";
+import { DELOAD_WEIGHT_MULTIPLIER, DECLINE_CHECK_HISTORY_LOOKBACK_SESSIONS, type BlockType, type EquipmentType, type HomeKitType } from "@/lib/coach/types";
 import { findDeclineAlertExerciseKey } from "@/lib/coach/decline-detection";
 import { getWearableConnection, getLatestWearableSnapshot, getRecentWearableSnapshots } from "@/lib/data/wearables";
 import { getRecoverySignal, getSelfReportedRecoverySignal, type RecoverySignal } from "@/lib/coach/recovery-signal";
@@ -54,6 +53,9 @@ export interface WorkoutSet {
   // against the set that followed the rest, not the one that preceded it,
   // matching how the UI experiences it: you rest, then log the next set.
   restActualSeconds: number | null;
+  // Seconds actually held, for a timed set (plank, dead hang). Null for a
+  // rep-based set and for anything logged before 0118.
+  durationActualSeconds: number | null;
   completedAt: string | null;
 }
 
@@ -79,6 +81,9 @@ export interface WorkoutExercise {
   // generate-workout.ts's describeRestChangeReason. Null for a first-time
   // exercise or a member's own explicit rest choice.
   restChangeReason: string | null;
+  // Ladder level-up/step-down the app suggests (bodyweight only) — see
+  // generate-workout.ts's GeneratedExercise. weightChangeReason says why.
+  suggestedExerciseKey: string | null;
   sets: WorkoutSet[];
 }
 
@@ -110,6 +115,9 @@ export type WorkoutFormat = "straight_sets" | "amrap" | "rounds_for_time" | "hii
 interface SessionExerciseDetail {
   sessionId: number;
   status: string;
+  // 'pod' for a booked session, 'elsewhere' for one started without a
+  // booking (home, park, hotel gym) — 2026-12-13, 0118.
+  location: SessionLocation;
   format: WorkoutFormat;
   timeCapSeconds: number | null;
   roundsCompleted: number | null;
@@ -196,8 +204,47 @@ async function getResourceEquipment(resourceId: number): Promise<EquipmentType[]
   return (data?.equipment as EquipmentType[] | null) ?? [];
 }
 
-function combineExcludedKeys(injuries: string | null, availableEquipment: EquipmentType[], avoidedKeys: string[] = []): string[] {
-  return [...new Set([...getInjuryExcludedKeys(injuries), ...getEquipmentExcludedKeys(availableEquipment), ...avoidedKeys])];
+export type SessionLocation = "pod" | "elsewhere";
+
+// Where a session's equipment list came from decides what an empty list
+// means: an unconfigured pod is unrestricted (today's behaviour), a member's
+// home kit is strict (empty = bodyweight only). See getEquipmentExcludedKeys.
+export interface EquipmentScope {
+  list: HomeKitType[];
+  strict: boolean;
+}
+
+// A booked pod session, or one started anywhere else with no booking
+// (2026-12-13, "track any workout").
+export type SessionTarget = { kind: "booking"; bookingId: number; resourceId: number } | { kind: "elsewhere" };
+
+function sessionTargetColumns(target: SessionTarget): { booking_id: number | null; resource_id: number | null; location: SessionLocation } {
+  return target.kind === "booking"
+    ? { booking_id: target.bookingId, resource_id: target.resourceId, location: "pod" }
+    : { booking_id: null, resource_id: null, location: "elsewhere" };
+}
+
+async function getPodEquipmentScope(resourceId: number): Promise<EquipmentScope> {
+  return { list: await getResourceEquipment(resourceId), strict: false };
+}
+
+export function homeEquipmentScope(profile: Pick<CoachProfile, "home_equipment"> | null): EquipmentScope {
+  return { list: profile?.home_equipment ?? [], strict: true };
+}
+
+// The equipment that applied to an existing session, for swaps and the
+// exercise picker: the pod's kit for a booked session, the member's home
+// kit for one started elsewhere.
+async function getSessionEquipmentScope(sessionId: number, profile: CoachProfile | null): Promise<EquipmentScope> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.from("workout_sessions").select("resource_id, location").eq("id", sessionId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (data?.location === "elsewhere") return homeEquipmentScope(profile);
+  return data?.resource_id ? getPodEquipmentScope(data.resource_id) : { list: [], strict: false };
+}
+
+function combineExcludedKeys(injuries: string | null, equipment: EquipmentScope, avoidedKeys: string[] = []): string[] {
+  return [...new Set([...getInjuryExcludedKeys(injuries), ...getEquipmentExcludedKeys(equipment.list, equipment.strict), ...avoidedKeys])];
 }
 
 // Stage 3 (2026-08-29) — drives the pre-generation "build your own"
@@ -209,9 +256,18 @@ function combineExcludedKeys(injuries: string | null, availableEquipment: Equipm
 // getOrCreateWorkoutSession already takes.
 export async function getExcludedExerciseKeysForBooking(memberId: number, resourceId: number): Promise<string[]> {
   const profile = await getCoachProfile(memberId);
-  const availableEquipment = await getResourceEquipment(resourceId);
+  const equipment = await getPodEquipmentScope(resourceId);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  return combineExcludedKeys(profile?.injuries ?? null, availableEquipment, avoidedKeys);
+  return combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
+}
+
+// Same as getExcludedExerciseKeysForBooking, for a session started away
+// from the pod: the member's home kit, strictly.
+export async function getExcludedExerciseKeysForSession(memberId: number, sessionId: number): Promise<string[]> {
+  const profile = await getCoachProfile(memberId);
+  const equipment = await getSessionEquipmentScope(sessionId, profile);
+  const avoidedKeys = await getAvoidedExerciseKeys(memberId);
+  return combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
 }
 
 // What the member chose on the pre-generation "choose" screen
@@ -377,30 +433,33 @@ async function resolveTemplatedPlan(
   profile: CoachProfile,
   history: ExerciseHistoryEntry[],
   activeBlock: { blockType: BlockType; startedAt: string } | undefined,
-  availableEquipment: EquipmentType[],
+  equipment: EquipmentScope,
   avoidedKeys: string[],
-  lastDurationFeedback?: DurationFeedback | null
+  lastDurationFeedback: DurationFeedback | null | undefined,
+  bodyweightHistory: BodyweightHistoryEntry[],
+  track: TemplateTrack
 ): Promise<{ plan: GeneratedExercise[]; templateId: number } | null> {
   if (!activeBlock) return null;
 
   const phaseIndex = blockPhaseIndex(activeBlock.startedAt, new Date());
-  let templates = await getTemplateSet(memberId, activeBlock.blockType, activeBlock.startedAt, phaseIndex);
+  let templates = await getTemplateSet(memberId, activeBlock.blockType, activeBlock.startedAt, phaseIndex, track);
 
   if (templates.length === 0) {
-    const generated = generateWorkoutTemplateSet({ profile, availableEquipment, avoidedKeys, activeBlock });
-    templates = await createTemplateSet(memberId, activeBlock.blockType, activeBlock.startedAt, phaseIndex, generated);
+    const generated = generateWorkoutTemplateSet({ profile, availableEquipment: equipment.list, avoidedKeys, activeBlock, track });
+    templates = await createTemplateSet(memberId, activeBlock.blockType, activeBlock.startedAt, phaseIndex, generated, track);
     if (templates.length === 0) {
       // Lost a create race to a concurrent request (or generation itself
       // produced nothing) — reload whatever a concurrent winner created;
       // still empty after that means real exclusion, not a race.
-      templates = await getTemplateSet(memberId, activeBlock.blockType, activeBlock.startedAt, phaseIndex);
+      templates = await getTemplateSet(memberId, activeBlock.blockType, activeBlock.startedAt, phaseIndex, track);
     }
   }
   if (templates.length === 0) return null;
 
   const usedCount = await countSessionsForTemplates(templates.map((t) => t.id));
   const chosen = templates[usedCount % templates.length];
-  const plan = instantiateTemplate(chosen.exercises, profile, history, activeBlock, new Date(), lastDurationFeedback);
+  const excludedKeys = new Set(combineExcludedKeys(profile.injuries, equipment, avoidedKeys));
+  const plan = instantiateTemplate(chosen.exercises, profile, history, activeBlock, new Date(), lastDurationFeedback, { bodyweightHistory, excludedKeys });
   if (plan.length === 0) return null;
 
   return { plan, templateId: chosen.id };
@@ -429,34 +488,142 @@ export async function getOrCreateWorkoutSession(
   choice: WorkoutChoice = { mode: "default" }
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
   const admin = createAdminClient();
-  const availableEquipment = await getResourceEquipment(resourceId);
+  const equipment = await getPodEquipmentScope(resourceId);
 
   const { data: existing } = await admin.from("workout_sessions").select("id, status").eq("booking_id", bookingId).maybeSingle();
 
   if (existing) {
-    // Doesn't require a coach profile here (unlike the fresh-generation
-    // path below) — an already-generated session must still load even if
-    // something odd happened to the profile afterward; a missing profile
-    // just means no exclusion data to offer for swapping.
-    const existingProfile = await getCoachProfile(memberId);
-    const existingAvoidedKeys = await getAvoidedExerciseKeys(memberId);
-    const detail = await loadSessionDetail(existing.id);
-    return {
-      detail: {
-        ...detail,
-        excludedExerciseKeys: combineExcludedKeys(existingProfile?.injuries ?? null, availableEquipment, existingAvoidedKeys),
-        recoveryAdvice: await getRecoveryAdvice(memberId, existing.id),
-        readinessCheck: await getReadinessCheckSafe(existing.id),
-        painCaution: await getPainCautionForSession(
-          memberId,
-          detail.exercises.map((e) => e.key)
-        ),
-      },
-      introNarration: null,
-    };
+    return { detail: await loadExistingSessionDetail(memberId, existing.id, equipment), introNarration: null };
   }
 
-  return generateAndPersistSession(memberId, bookingId, resourceId, memberName, choice, availableEquipment);
+  return generateAndPersistSession(memberId, { kind: "booking", bookingId, resourceId }, memberName, choice, equipment);
+}
+
+// An already-generated session with everything the workout screen needs on
+// top. Doesn't require a coach profile (unlike fresh generation) — an
+// already-generated session must still load even if something odd happened
+// to the profile afterward; a missing profile just means no exclusion data
+// to offer for swapping.
+async function loadExistingSessionDetail(memberId: number, sessionId: number, equipment: EquipmentScope): Promise<WorkoutSessionDetail> {
+  const existingProfile = await getCoachProfile(memberId);
+  const existingAvoidedKeys = await getAvoidedExerciseKeys(memberId);
+  const detail = await loadSessionDetail(sessionId);
+  return {
+    ...detail,
+    excludedExerciseKeys: combineExcludedKeys(existingProfile?.injuries ?? null, equipment, existingAvoidedKeys),
+    recoveryAdvice: await getRecoveryAdvice(memberId, sessionId),
+    readinessCheck: await getReadinessCheckSafe(sessionId),
+    painCaution: await getPainCautionForSession(
+      memberId,
+      detail.exercises.map((e) => e.key)
+    ),
+  };
+}
+
+// "Track any workout" (2026-12-13). Loads a session the member started away
+// from the pod. The caller has already checked the member owns it; null if
+// it isn't an elsewhere session (a booked one loads through its booking).
+export async function loadElsewhereSession(memberId: number, sessionId: number): Promise<WorkoutSessionDetail | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.from("workout_sessions").select("id, location").eq("id", sessionId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data || data.location !== "elsewhere") return null;
+  const profile = await getCoachProfile(memberId);
+  return loadExistingSessionDetail(memberId, sessionId, homeEquipmentScope(profile));
+}
+
+// How long an unfinished elsewhere session stays resumable. Long enough to
+// cover a workout interrupted by the school run, short enough that
+// yesterday's abandoned session doesn't reappear today.
+const ELSEWHERE_RESUME_HOURS = 12;
+
+function sameEquipment(a: HomeKitType[] | null, b: HomeKitType[]): boolean {
+  if (a === null) return false;
+  const setA = new Set(a);
+  return setA.size === new Set(b).size && b.every((item) => setA.has(item));
+}
+
+// Removes an unstarted session and its plan rows. Callers must have checked
+// hasSessionStarted first: this is target/plan data only, never real
+// history. No cascade on these FKs (0049), so children go first.
+async function deleteUnstartedSession(sessionId: number): Promise<void> {
+  const admin = createAdminClient();
+  const { data: exercises, error: exercisesError } = await admin.from("workout_exercises").select("id").eq("session_id", sessionId);
+  if (exercisesError) throw new Error(exercisesError.message);
+  const exerciseIds = (exercises ?? []).map((e) => e.id);
+  if (exerciseIds.length > 0) {
+    const { error: deleteSetsError } = await admin.from("workout_sets").delete().in("exercise_id", exerciseIds);
+    if (deleteSetsError) throw new Error(deleteSetsError.message);
+    const { error: deleteExercisesError } = await admin.from("workout_exercises").delete().eq("session_id", sessionId);
+    if (deleteExercisesError) throw new Error(deleteExercisesError.message);
+  }
+  const { error: deleteSessionError } = await admin.from("workout_sessions").delete().eq("id", sessionId);
+  if (deleteSessionError) throw new Error(deleteSessionError.message);
+}
+
+// Starts (or resumes) a workout away from the pod with the kit the member
+// just confirmed. Saves that kit as their home kit; if it changed, the home
+// A/B/C set is rebuilt for the new kit (the rotation restarts at A). An
+// unfinished session from the last few hours is resumed if they'd already
+// logged a set, or replaced if they hadn't, so stray empty sessions don't
+// pile up or skew the rotation.
+export async function startElsewhereSession(
+  memberId: number,
+  memberName: string,
+  homeEquipment: HomeKitType[]
+): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null; resumed: boolean }> {
+  const admin = createAdminClient();
+  const profile = await getCoachProfile(memberId);
+  if (!profile) throw new Error("coach_profile_missing");
+
+  if (!sameEquipment(profile.home_equipment, homeEquipment)) {
+    const { error } = await admin
+      .from("coach_profiles")
+      .update({ home_equipment: homeEquipment, updated_at: new Date().toISOString() })
+      .eq("member_id", memberId);
+    if (error) throw new Error(error.message);
+    await deleteTemplatesForTrack(memberId, "home");
+  }
+  const equipment = homeEquipmentScope({ home_equipment: homeEquipment });
+
+  const since = new Date(Date.now() - ELSEWHERE_RESUME_HOURS * 60 * 60 * 1000).toISOString();
+  const { data: recent, error: recentError } = await admin
+    .from("workout_sessions")
+    .select("id")
+    .eq("member_id", memberId)
+    .eq("location", "elsewhere")
+    .neq("status", "completed")
+    .gte("created_at", since)
+    .order("created_at", { ascending: false });
+  if (recentError) throw new Error(recentError.message);
+
+  for (const session of recent ?? []) {
+    if (await hasSessionStarted(session.id)) {
+      return { detail: await loadExistingSessionDetail(memberId, session.id, equipment), introNarration: null, resumed: true };
+    }
+    await deleteUnstartedSession(session.id);
+  }
+
+  const { detail } = await generateAndPersistSession(memberId, { kind: "elsewhere" }, memberName, { mode: "default" }, equipment, false);
+  return { detail, introNarration: null, resumed: false };
+}
+
+// "Change today's workout" for an elsewhere session. Same rule as the
+// booked version below (not once a set is logged); the old session is
+// replaced, so the response carries a new sessionId.
+export async function changeElsewhereWorkoutMode(
+  memberId: number,
+  sessionId: number,
+  memberName: string,
+  choice: WorkoutChoice
+): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
+  const profile = await getCoachProfile(memberId);
+  const equipment = homeEquipmentScope(profile);
+  if (await hasSessionStarted(sessionId)) {
+    throw new Error("session_already_started");
+  }
+  await deleteUnstartedSession(sessionId);
+  return generateAndPersistSession(memberId, { kind: "elsewhere" }, memberName, choice, equipment);
 }
 
 // Whether any set in this session has already been logged (completed_at
@@ -495,7 +662,7 @@ export async function changeWorkoutMode(
   choice: WorkoutChoice
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
   const admin = createAdminClient();
-  const availableEquipment = await getResourceEquipment(resourceId);
+  const equipment = await getPodEquipmentScope(resourceId);
 
   const { data: existing, error: existingError } = await admin.from("workout_sessions").select("id").eq("booking_id", bookingId).maybeSingle();
   if (existingError) throw new Error(existingError.message);
@@ -504,25 +671,12 @@ export async function changeWorkoutMode(
     if (await hasSessionStarted(existing.id)) {
       throw new Error("session_already_started");
     }
-
-    // No cascade delete on these FKs (0049_workout_sessions.sql) — delete
-    // children before the session row itself. Safe to discard: the
-    // hasSessionStarted check above already confirmed nothing here has
-    // been logged, so this is target/plan data only, never real history.
-    const { data: exercises, error: exercisesError } = await admin.from("workout_exercises").select("id").eq("session_id", existing.id);
-    if (exercisesError) throw new Error(exercisesError.message);
-    const exerciseIds = (exercises ?? []).map((e) => e.id);
-    if (exerciseIds.length > 0) {
-      const { error: deleteSetsError } = await admin.from("workout_sets").delete().in("exercise_id", exerciseIds);
-      if (deleteSetsError) throw new Error(deleteSetsError.message);
-      const { error: deleteExercisesError } = await admin.from("workout_exercises").delete().eq("session_id", existing.id);
-      if (deleteExercisesError) throw new Error(deleteExercisesError.message);
-    }
-    const { error: deleteSessionError } = await admin.from("workout_sessions").delete().eq("id", existing.id);
-    if (deleteSessionError) throw new Error(deleteSessionError.message);
+    // Safe to discard: the hasSessionStarted check above already confirmed
+    // nothing here has been logged, so this is target/plan data only.
+    await deleteUnstartedSession(existing.id);
   }
 
-  return generateAndPersistSession(memberId, bookingId, resourceId, memberName, choice, availableEquipment);
+  return generateAndPersistSession(memberId, { kind: "booking", bookingId, resourceId }, memberName, choice, equipment);
 }
 
 // Everything getOrCreateWorkoutSession needs once it's established there's
@@ -532,11 +686,13 @@ export async function changeWorkoutMode(
 // caller triggers it.
 async function generateAndPersistSession(
   memberId: number,
-  bookingId: number,
-  resourceId: number,
+  target: SessionTarget,
   memberName: string,
   choice: WorkoutChoice,
-  availableEquipment: EquipmentType[]
+  equipment: EquipmentScope,
+  // False when nothing will display the intro (start-elsewhere returns only
+  // the new session's id), so no LLM call is made for nothing.
+  narrate = true
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
   const admin = createAdminClient();
 
@@ -546,7 +702,7 @@ async function generateAndPersistSession(
   // circuit) — so they're a fully separate branch rather than another `if`
   // alongside focus/custom.
   if (choice.mode === "custom-amrap" || choice.mode === "custom-rft") {
-    return generateCircuitSession(admin, memberId, bookingId, resourceId, choice, availableEquipment);
+    return generateCircuitSession(admin, memberId, target, choice, equipment);
   }
 
   // HIIT (Stage 4, 2026-08-30) is its own branch, not a third case inside
@@ -558,7 +714,7 @@ async function generateAndPersistSession(
   // function. Same graceful-degradation/no-narration posture as
   // generateCircuitSession, so it's structured as a close sibling.
   if (choice.mode === "custom-hiit") {
-    return generateHiitSession(admin, memberId, bookingId, resourceId, choice, availableEquipment);
+    return generateHiitSession(admin, memberId, target, choice, equipment);
   }
 
   const profile = await getCoachProfile(memberId);
@@ -572,9 +728,14 @@ async function generateAndPersistSession(
   // (15) replaces the default 6 here specifically so `trends` below has a
   // real chance of holding enough data. Every other getWorkoutHistory call
   // site (swapExercise, the post-session change preview) keeps the default.
-  const { history, lastSession, lastDurationFeedback, trends } = await getWorkoutHistory(memberId, DECLINE_CHECK_HISTORY_LOOKBACK_SESSIONS);
+  const { history, lastSession, lastDurationFeedback, trends, bodyweightHistory } = await getWorkoutHistory(memberId, DECLINE_CHECK_HISTORY_LOOKBACK_SESSIONS);
+  // Separate A/B/C rotation for sessions away from the pod (2026-12-13), so
+  // a home day never uses up a gym day's letter.
+  const track: TemplateTrack = target.kind === "booking" ? "pod" : "home";
   const activeBlock = await resolveActiveBlock(memberId, profile);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
+  const allExcludedKeys = new Set(combineExcludedKeys(profile.injuries, equipment, avoidedKeys));
+  const planOptions = { bodyweightHistory, excludedKeys: allExcludedKeys };
 
   // Stage 3 (2026-08-29) — "focus" and "custom" are member overrides for
   // this one session only (fresh choice every time, no remembered
@@ -586,8 +747,8 @@ async function generateAndPersistSession(
   let restByKey: Record<string, number> | undefined;
 
   if (choice.mode === "focus") {
-    const picks = pickFocusExercises(profile, availableEquipment, choice.focusMuscleGroups, avoidedKeys);
-    plan = instantiateTemplate(picks, profile, history, activeBlock, new Date(), lastDurationFeedback);
+    const picks = pickFocusExercises(profile, equipment.list, choice.focusMuscleGroups, avoidedKeys, equipment.strict);
+    plan = instantiateTemplate(picks, profile, history, activeBlock, new Date(), lastDurationFeedback, planOptions);
     if (plan.length === 0) throw new Error("no_eligible_exercises");
   } else if (choice.mode === "custom") {
     // Never trust the client's list wholesale — re-validated against the
@@ -597,22 +758,36 @@ async function generateAndPersistSession(
     // invalid/excluded/duplicate key is silently dropped rather than
     // erroring the whole session, since the picker's own candidate list
     // should already prevent this in the honest case.
-    const excludedKeys = combineExcludedKeys(profile.injuries, availableEquipment, avoidedKeys);
     const picks: TemplateExercisePick[] = [];
     for (const key of choice.customExerciseKeys) {
       const entry = EXERCISE_CATALOG.find((e) => e.key === key);
-      if (!entry || excludedKeys.includes(key) || picks.some((p) => p.key === key)) continue;
+      if (!entry || allExcludedKeys.has(key) || picks.some((p) => p.key === key)) continue;
       picks.push({ key: entry.key, name: entry.name, muscleGroup: entry.muscleGroup });
     }
-    plan = instantiateTemplate(picks, profile, history, activeBlock, new Date(), lastDurationFeedback);
+    // The member picked these exact exercises, so no ladder substitution:
+    // bodyweight history still drives their reps, but excludedKeys is left
+    // out so the pick isn't swapped for a different rung.
+    plan = instantiateTemplate(picks, profile, history, activeBlock, new Date(), lastDurationFeedback, { bodyweightHistory });
     if (plan.length === 0) throw new Error("no_eligible_exercises");
     // Only the picked exercises' own keys matter — an entry in the
     // client-supplied map for a key that got dropped above (invalid/
     // excluded/duplicate) is simply never read.
     restByKey = choice.customExerciseRests;
   } else {
-    const templated = await resolveTemplatedPlan(memberId, profile, history, activeBlock, availableEquipment, avoidedKeys, lastDurationFeedback);
-    plan = templated?.plan ?? generateWorkout({ profile, history, lastSession, activeBlock, availableEquipment, avoidedKeys, lastDurationFeedback });
+    const templated = await resolveTemplatedPlan(memberId, profile, history, activeBlock, equipment, avoidedKeys, lastDurationFeedback, bodyweightHistory, track);
+    plan =
+      templated?.plan ??
+      generateWorkout({
+        profile,
+        history,
+        lastSession,
+        activeBlock,
+        availableEquipment: equipment.list,
+        strictEquipment: equipment.strict,
+        avoidedKeys,
+        lastDurationFeedback,
+        bodyweightHistory,
+      });
     templateId = templated?.templateId ?? null;
   }
 
@@ -626,8 +801,7 @@ async function generateAndPersistSession(
     .from("workout_sessions")
     .insert({
       member_id: memberId,
-      booking_id: bookingId,
-      resource_id: resourceId,
+      ...sessionTargetColumns(target),
       status: "generated",
       template_id: templateId,
       decline_alert_exercise_key: declineAlertExerciseKey,
@@ -644,18 +818,18 @@ async function generateAndPersistSession(
     // other request already created instead of surfacing a 500; we never
     // reach insertExercisesAndSets below, so there's no risk of a
     // duplicate plan being written for this session.
-    if (sessionError.code === "23505") {
+    if (sessionError.code === "23505" && target.kind === "booking") {
       const { data: winner, error: winnerError } = await admin
         .from("workout_sessions")
         .select("id")
-        .eq("booking_id", bookingId)
+        .eq("booking_id", target.bookingId)
         .single();
       if (winnerError) throw new Error(winnerError.message);
       const detail = await loadSessionDetail(winner.id);
       return {
         detail: {
           ...detail,
-          excludedExerciseKeys: combineExcludedKeys(profile.injuries, availableEquipment, avoidedKeys),
+          excludedExerciseKeys: [...allExcludedKeys],
           recoveryAdvice: await getRecoveryAdvice(memberId, winner.id),
           readinessCheck: await getReadinessCheckSafe(winner.id),
           painCaution: await getPainCautionForSession(
@@ -673,7 +847,7 @@ async function generateAndPersistSession(
 
   let introNarration: string | null = null;
   try {
-    introNarration = await narrateSessionIntro(memberName, plan);
+    if (narrate) introNarration = await narrateSessionIntro(memberName, plan);
   } catch (error) {
     // Narration is presentation-only — a Groq/Claude hiccup must not block
     // a member from seeing their (already-generated, already-saved) plan.
@@ -684,7 +858,7 @@ async function generateAndPersistSession(
   return {
     detail: {
       ...detail,
-      excludedExerciseKeys: combineExcludedKeys(profile.injuries, availableEquipment, avoidedKeys),
+      excludedExerciseKeys: [...allExcludedKeys],
       recoveryAdvice: await getRecoveryAdvice(memberId, session.id),
       readinessCheck: await getReadinessCheckSafe(session.id),
       painCaution: await getPainCautionForSession(
@@ -710,14 +884,13 @@ async function generateAndPersistSession(
 async function generateCircuitSession(
   admin: ReturnType<typeof createAdminClient>,
   memberId: number,
-  bookingId: number,
-  resourceId: number,
+  target: SessionTarget,
   choice: Extract<WorkoutChoice, { mode: "custom-amrap" | "custom-rft" }>,
-  availableEquipment: EquipmentType[]
+  equipment: EquipmentScope
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
   const profile = await getCoachProfile(memberId);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, availableEquipment, avoidedKeys);
+  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
 
   // Never trust the client's list wholesale, same posture as every other
   // mode — re-validated against the live catalog and injury/equipment
@@ -751,8 +924,7 @@ async function generateCircuitSession(
     .from("workout_sessions")
     .insert({
       member_id: memberId,
-      booking_id: bookingId,
-      resource_id: resourceId,
+      ...sessionTargetColumns(target),
       status: "generated",
       format: choice.mode === "custom-amrap" ? "amrap" : "rounds_for_time",
       // Both circuit formats require a time cap now — RFT's is a real
@@ -767,8 +939,8 @@ async function generateCircuitSession(
     // Same concurrent-request race recovery as generateAndPersistSession's
     // straight-sets insert above — the unique index on booking_id is the
     // real guard.
-    if (sessionError.code === "23505") {
-      const { data: winner, error: winnerError } = await admin.from("workout_sessions").select("id").eq("booking_id", bookingId).single();
+    if (sessionError.code === "23505" && target.kind === "booking") {
+      const { data: winner, error: winnerError } = await admin.from("workout_sessions").select("id").eq("booking_id", target.bookingId).single();
       if (winnerError) throw new Error(winnerError.message);
       const detail = await loadSessionDetail(winner.id);
       return {
@@ -837,14 +1009,13 @@ async function generateCircuitSession(
 async function generateHiitSession(
   admin: ReturnType<typeof createAdminClient>,
   memberId: number,
-  bookingId: number,
-  resourceId: number,
+  target: SessionTarget,
   choice: Extract<WorkoutChoice, { mode: "custom-hiit" }>,
-  availableEquipment: EquipmentType[]
+  equipment: EquipmentScope
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
   const profile = await getCoachProfile(memberId);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, availableEquipment, avoidedKeys);
+  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
 
   // Never trust the client's list wholesale, same posture as
   // generateCircuitSession — re-validated against the live catalog and
@@ -862,8 +1033,7 @@ async function generateHiitSession(
     .from("workout_sessions")
     .insert({
       member_id: memberId,
-      booking_id: bookingId,
-      resource_id: resourceId,
+      ...sessionTargetColumns(target),
       status: "generated",
       format: "hiit",
       work_seconds: choice.workSeconds,
@@ -878,8 +1048,8 @@ async function generateHiitSession(
     // Same concurrent-request race recovery as generateCircuitSession's
     // own insert above — the unique index on booking_id is the real
     // guard.
-    if (sessionError.code === "23505") {
-      const { data: winner, error: winnerError } = await admin.from("workout_sessions").select("id").eq("booking_id", bookingId).single();
+    if (sessionError.code === "23505" && target.kind === "booking") {
+      const { data: winner, error: winnerError } = await admin.from("workout_sessions").select("id").eq("booking_id", target.bookingId).single();
       if (winnerError) throw new Error(winnerError.message);
       const detail = await loadSessionDetail(winner.id);
       return {
@@ -959,6 +1129,7 @@ async function insertExercisesAndSets(sessionId: number, plan: GeneratedExercise
         rest_seconds: restByKey?.[exercise.key] ?? exercise.restSeconds,
         rest_change_reason: restByKey?.[exercise.key] !== undefined ? null : exercise.restChangeReason,
         weight_change_reason: exercise.weightChangeReason,
+        suggested_exercise_key: exercise.suggestedExerciseKey,
       })
       .select("id")
       .single();
@@ -971,6 +1142,7 @@ async function insertExercisesAndSets(sessionId: number, plan: GeneratedExercise
       exercise_id: exerciseRow.id,
       set_number: setIndex + 1,
       reps_target: exercise.repsTarget,
+      duration_seconds: exercise.durationSecondsTarget,
       weight_target_kg: exercise.weightTargetKg,
     }));
     const { error: setsError } = await admin.from("workout_sets").insert(setsToInsert);
@@ -984,7 +1156,7 @@ export async function loadSessionDetail(sessionId: number): Promise<SessionExerc
   const { data: session, error: sessionError } = await admin
     .from("workout_sessions")
     .select(
-      "id, status, format, time_cap_seconds, rounds_completed, partial_round_exercise_index, partial_round_reps, target_rounds, elapsed_seconds, work_seconds, rest_seconds, rest_between_rounds_seconds, started_at, decline_alert_exercise_key"
+      "id, status, location, format, time_cap_seconds, rounds_completed, partial_round_exercise_index, partial_round_reps, target_rounds, elapsed_seconds, work_seconds, rest_seconds, rest_between_rounds_seconds, started_at, decline_alert_exercise_key"
     )
     .eq("id", sessionId)
     .single();
@@ -992,7 +1164,7 @@ export async function loadSessionDetail(sessionId: number): Promise<SessionExerc
 
   const { data: exercises, error: exercisesError } = await admin
     .from("workout_exercises")
-    .select("id, exercise_key, name, muscle_group, sort_order, rest_seconds, weight_change_reason, rest_change_reason")
+    .select("id, exercise_key, name, muscle_group, sort_order, rest_seconds, weight_change_reason, rest_change_reason, suggested_exercise_key")
     .eq("session_id", sessionId)
     .order("sort_order");
   if (exercisesError) throw new Error(exercisesError.message);
@@ -1007,6 +1179,7 @@ export async function loadSessionDetail(sessionId: number): Promise<SessionExerc
   return {
     sessionId: session.id,
     status: session.status,
+    location: (session.location as SessionLocation | null) ?? "pod",
     format: session.format as WorkoutFormat,
     timeCapSeconds: session.time_cap_seconds,
     roundsCompleted: session.rounds_completed,
@@ -1027,6 +1200,7 @@ export async function loadSessionDetail(sessionId: number): Promise<SessionExerc
       restSeconds: e.rest_seconds,
       weightChangeReason: e.weight_change_reason,
       restChangeReason: e.rest_change_reason,
+      suggestedExerciseKey: e.suggested_exercise_key ?? null,
       sets: (sets ?? [])
         .filter((s) => s.exercise_id === e.id)
         .map((s) => ({
@@ -1039,6 +1213,7 @@ export async function loadSessionDetail(sessionId: number): Promise<SessionExerc
           weightActualKg: s.weight_actual_kg,
           rpe: s.rpe,
           restActualSeconds: s.rest_actual_seconds,
+          durationActualSeconds: s.duration_actual_seconds ?? null,
           completedAt: s.completed_at,
         })),
     })),
@@ -1056,14 +1231,57 @@ export async function getSessionOwnerMemberId(sessionId: number): Promise<number
   return data?.member_id ?? null;
 }
 
-// resource_id has been on workout_sessions since resources existed (see
-// the insert in getOrCreateWorkoutSession) — nothing needed to read it
-// back until swapExercise's equipment re-validation below.
-async function getSessionResourceId(sessionId: number): Promise<number | null> {
+// Rewrites one planned exercise (and its unlogged sets) as a different
+// catalogue exercise, with that exercise's own prescription computed by the
+// same planExercise generation uses. Per-exercise reps/seconds matter now
+// (2026-12-13): swapping a weighted lift for a plank must turn "10 reps at
+// 40kg" into "20s hold", not keep the old targets. A plain UPDATE, never
+// delete+reinsert, so sort_order and every set's id/set_number survive.
+async function applyExerciseReplacement(
+  memberId: number,
+  profile: CoachProfile,
+  exerciseId: number,
+  replacement: CatalogExercise,
+  excludedKeys: Set<string>
+): Promise<void> {
   const admin = createAdminClient();
-  const { data, error } = await admin.from("workout_sessions").select("resource_id").eq("id", sessionId).maybeSingle();
-  if (error) throw new Error(error.message);
-  return data?.resource_id ?? null;
+  const { history, bodyweightHistory, lastDurationFeedback } = await getWorkoutHistory(memberId);
+  const activeBlock = await resolveActiveBlock(memberId, profile);
+  const planned = planExercise(replacement, {
+    profile,
+    historyByKey: new Map(history.map((h) => [h.exerciseKey, h])),
+    bodyweightByKey: new Map(bodyweightHistory.map((h) => [h.exerciseKey, h])),
+    activeBlock,
+    repsTarget: repsTargetForBlock(activeBlock, profile.goal, new Date()),
+    lastDurationFeedback,
+    excludedKeys,
+  });
+
+  const { error: exerciseUpdateError } = await admin
+    .from("workout_exercises")
+    .update({
+      exercise_key: replacement.key,
+      name: replacement.name,
+      weight_change_reason: planned.weightChangeReason,
+      rest_seconds: planned.restSeconds,
+      rest_change_reason: planned.restChangeReason,
+      suggested_exercise_key: planned.suggestedExerciseKey,
+    })
+    .eq("id", exerciseId);
+  if (exerciseUpdateError) throw new Error(exerciseUpdateError.message);
+
+  // Set count stays as planned (it's driven by the block and duration
+  // feedback, and the member has already seen it); targets follow the
+  // replacement exercise.
+  const { error: setsUpdateError } = await admin
+    .from("workout_sets")
+    .update({
+      reps_target: planned.repsTarget,
+      duration_seconds: planned.durationSecondsTarget,
+      weight_target_kg: planned.weightTargetKg,
+    })
+    .eq("exercise_id", exerciseId);
+  if (setsUpdateError) throw new Error(setsUpdateError.message);
 }
 
 // Swaps one exercise in an as-yet-unstarted session for a same-muscle-
@@ -1078,8 +1296,6 @@ export async function swapExercise(
   exerciseId: number,
   newExerciseKey: string
 ): Promise<WorkoutSessionDetail> {
-  const admin = createAdminClient();
-
   const detail = await loadSessionDetail(sessionId);
   const exerciseRow = detail.exercises.find((e) => e.id === exerciseId);
   if (!exerciseRow) {
@@ -1111,10 +1327,9 @@ export async function swapExercise(
   // an exercise their actual pod can't support, even though the client's
   // own candidate list (built from excludedExerciseKeys) would never
   // offer it.
-  const resourceId = await getSessionResourceId(sessionId);
-  const availableEquipment = resourceId !== null ? await getResourceEquipment(resourceId) : [];
+  const equipment = await getSessionEquipmentScope(sessionId, profile ?? null);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const excludedKeys = combineExcludedKeys(profile.injuries, availableEquipment, avoidedKeys);
+  const excludedKeys = combineExcludedKeys(profile.injuries, equipment, avoidedKeys);
   if (excludedKeys.includes(newExerciseKey)) {
     throw new Error("invalid_exercise");
   }
@@ -1124,35 +1339,7 @@ export async function swapExercise(
     throw new Error("duplicate_exercise");
   }
 
-  const { history } = await getWorkoutHistory(memberId);
-  const activeBlock = await resolveActiveBlock(memberId, profile);
-  const prior = history.find((h) => h.exerciseKey === newExerciseKey);
-  const weightTargetKg = computeWeightKgForBlock(newExercise, profile, prior, activeBlock);
-  const weightChangeReason = describeWeightChangeReason(prior, activeBlock);
-  const restSeconds = computeRestSecondsForBlock(newExercise, prior, activeBlock);
-  const restChangeReason = describeRestChangeReason(newExercise, prior, activeBlock);
-
-  // A plain UPDATE — never delete+reinsert — so sort_order (and every
-  // set's id/set_number) is preserved automatically.
-  const { error: exerciseUpdateError } = await admin
-    .from("workout_exercises")
-    .update({
-      exercise_key: newExercise.key,
-      name: newExercise.name,
-      weight_change_reason: weightChangeReason,
-      rest_seconds: restSeconds,
-      rest_change_reason: restChangeReason,
-    })
-    .eq("id", exerciseId);
-  if (exerciseUpdateError) throw new Error(exerciseUpdateError.message);
-
-  // Only weight_target_kg changes — reps_target/sets are session-wide
-  // (driven by goal/block), not per-exercise, so they're left untouched.
-  const { error: setsUpdateError } = await admin
-    .from("workout_sets")
-    .update({ weight_target_kg: weightTargetKg })
-    .eq("exercise_id", exerciseId);
-  if (setsUpdateError) throw new Error(setsUpdateError.message);
+  await applyExerciseReplacement(memberId, profile, exerciseId, newExercise, new Set(excludedKeys));
 
   const updated = await loadSessionDetail(sessionId);
   return {
@@ -1183,8 +1370,6 @@ export async function avoidAndSwapExercise(
   exerciseId: number,
   reason?: string | null
 ): Promise<{ detail: WorkoutSessionDetail; swapped: boolean }> {
-  const admin = createAdminClient();
-
   const detail = await loadSessionDetail(sessionId);
   const exerciseRow = detail.exercises.find((e) => e.id === exerciseId);
   if (!exerciseRow) {
@@ -1199,10 +1384,9 @@ export async function avoidAndSwapExercise(
   await avoidExercise(memberId, exerciseRow.key, reason ?? null);
 
   const profile = await getCoachProfile(memberId);
-  const resourceId = await getSessionResourceId(sessionId);
-  const availableEquipment = resourceId !== null ? await getResourceEquipment(resourceId) : [];
+  const equipment = await getSessionEquipmentScope(sessionId, profile ?? null);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
-  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, availableEquipment, avoidedKeys);
+  const excludedKeys = combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys);
 
   const otherKeys = detail.exercises.filter((e) => e.id !== exerciseId).map((e) => e.key);
   const candidate = EXERCISE_CATALOG.find(
@@ -1211,31 +1395,7 @@ export async function avoidAndSwapExercise(
 
   let swapped = false;
   if (candidate && profile) {
-    const { history } = await getWorkoutHistory(memberId);
-    const activeBlock = await resolveActiveBlock(memberId, profile);
-    const prior = history.find((h) => h.exerciseKey === candidate.key);
-    const weightTargetKg = computeWeightKgForBlock(candidate, profile, prior, activeBlock);
-    const weightChangeReason = describeWeightChangeReason(prior, activeBlock);
-    const restSeconds = computeRestSecondsForBlock(candidate, prior, activeBlock);
-    const restChangeReason = describeRestChangeReason(candidate, prior, activeBlock);
-
-    const { error: exerciseUpdateError } = await admin
-      .from("workout_exercises")
-      .update({
-        exercise_key: candidate.key,
-        name: candidate.name,
-        weight_change_reason: weightChangeReason,
-        rest_seconds: restSeconds,
-        rest_change_reason: restChangeReason,
-      })
-      .eq("id", exerciseId);
-    if (exerciseUpdateError) throw new Error(exerciseUpdateError.message);
-
-    const { error: setsUpdateError } = await admin
-      .from("workout_sets")
-      .update({ weight_target_kg: weightTargetKg })
-      .eq("exercise_id", exerciseId);
-    if (setsUpdateError) throw new Error(setsUpdateError.message);
+    await applyExerciseReplacement(memberId, profile, exerciseId, candidate, new Set(excludedKeys));
     swapped = true;
   }
 
@@ -1345,12 +1505,11 @@ export async function applyRecoveryAdjustment(memberId: number, sessionId: numbe
 
   const updated = await loadSessionDetail(sessionId);
   const profile = await getCoachProfile(memberId);
-  const resourceId = await getSessionResourceId(sessionId);
-  const availableEquipment = resourceId !== null ? await getResourceEquipment(resourceId) : [];
+  const equipment = await getSessionEquipmentScope(sessionId, profile ?? null);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
   return {
     ...updated,
-    excludedExerciseKeys: combineExcludedKeys(profile?.injuries ?? null, availableEquipment, avoidedKeys),
+    excludedExerciseKeys: combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys),
     // recovery_adjusted_at is now set, so this correctly comes back as
     // "normal" (see getRecoveryAdvice's own early-return) — never
     // re-shows the reduce-today banner after it's already been applied.
@@ -1392,12 +1551,11 @@ export async function submitReadinessCheck(memberId: number, sessionId: number, 
 
   const updated = await loadSessionDetail(sessionId);
   const profile = await getCoachProfile(memberId);
-  const resourceId = await getSessionResourceId(sessionId);
-  const availableEquipment = resourceId !== null ? await getResourceEquipment(resourceId) : [];
+  const equipment = await getSessionEquipmentScope(sessionId, profile ?? null);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
   return {
     ...updated,
-    excludedExerciseKeys: combineExcludedKeys(profile?.injuries ?? null, availableEquipment, avoidedKeys),
+    excludedExerciseKeys: combineExcludedKeys(profile?.injuries ?? null, equipment, avoidedKeys),
     recoveryAdvice: await getRecoveryAdvice(memberId, sessionId),
     readinessCheck: await getReadinessCheckSafe(sessionId),
     painCaution: await getPainCautionForSession(
@@ -1409,14 +1567,18 @@ export async function submitReadinessCheck(memberId: number, sessionId: number, 
 
 export async function logSet(
   setId: number,
-  input: { repsActual: number; weightActualKg: number; rpe?: number; restActualSeconds?: number }
+  input: { repsActual?: number; weightActualKg?: number; durationActualSeconds?: number; rpe?: number; restActualSeconds?: number }
 ): Promise<void> {
   const admin = createAdminClient();
   const { error } = await admin
     .from("workout_sets")
     .update({
-      reps_actual: input.repsActual,
-      weight_actual_kg: input.weightActualKg,
+      // Null, not 0, when absent: a bodyweight set has no weight and a hold
+      // has no reps, and history/volume maths skip nulls (a logged 0kg
+      // would read as a real weight to progress from).
+      reps_actual: input.repsActual ?? null,
+      weight_actual_kg: input.weightActualKg ?? null,
+      duration_actual_seconds: input.durationActualSeconds ?? null,
       rpe: input.rpe ?? null,
       // Recorded against the set that followed the rest, not the one
       // before it — see WorkoutSet.restActualSeconds's own comment. Absent
@@ -1656,15 +1818,31 @@ export async function completeSession(
     return { totalVolumeKg, changes: [], narration: null };
   }
 
-  const { history, lastSession, lastDurationFeedback } = await getWorkoutHistory(memberId);
+  const { history, lastSession, lastDurationFeedback, bodyweightHistory } = await getWorkoutHistory(memberId);
   const activeBlock = await resolveActiveBlock(memberId, profile);
   const avoidedKeys = await getAvoidedExerciseKeys(memberId);
   // Same template-if-available, generate-fresh-otherwise resolution as
   // getOrCreateWorkoutSession — the preview should show what the next
   // *actual* session will contain, not a plan generated a different way
   // than what getOrCreateWorkoutSession will really produce next time.
-  const templated = await resolveTemplatedPlan(memberId, profile, history, activeBlock, [], avoidedKeys, lastDurationFeedback);
-  const nextPlan = templated?.plan ?? generateWorkout({ profile, history, lastSession, activeBlock, avoidedKeys, lastDurationFeedback });
+  // Previews the next session on the same track: a home workout previews
+  // the next home workout (2026-12-13).
+  const equipment = await getSessionEquipmentScope(sessionId, profile);
+  const track: TemplateTrack = detail.location === "elsewhere" ? "home" : "pod";
+  const templated = await resolveTemplatedPlan(memberId, profile, history, activeBlock, equipment, avoidedKeys, lastDurationFeedback, bodyweightHistory, track);
+  const nextPlan =
+    templated?.plan ??
+    generateWorkout({
+      profile,
+      history,
+      lastSession,
+      activeBlock,
+      availableEquipment: equipment.list,
+      strictEquipment: equipment.strict,
+      avoidedKeys,
+      lastDurationFeedback,
+      bodyweightHistory,
+    });
 
   const changes: WeightChangePreview[] = nextPlan
     .map((next) => {

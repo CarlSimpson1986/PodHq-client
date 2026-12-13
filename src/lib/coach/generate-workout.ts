@@ -1,4 +1,6 @@
-import { EXERCISE_CATALOG, type CatalogExercise, type MuscleGroup } from "@/lib/coach/exercise-catalog";
+import { EXERCISE_CATALOG, NEEDS_BENCH_KEYS, isBodyweightExercise, type CatalogExercise, type MuscleGroup } from "@/lib/coach/exercise-catalog";
+import { LADDER_ENTRY_RUNG, type LadderFamily } from "@/lib/coach/calisthenics-catalog";
+import { prescribeBodyweight, type BodyweightHistoryEntry } from "@/lib/coach/bodyweight-progression";
 import type { CoachProfile, ExerciseHistoryEntry, RecentSessionSummary, DurationFeedback } from "@/lib/coach/coach-profile";
 import {
   REP_TARGET_BY_BLOCK_PHASE,
@@ -12,7 +14,7 @@ import {
   RPE_ADJUSTMENT_PERCENT_BY_EXPERIENCE,
   type Goal,
   type BlockType,
-  type EquipmentType,
+  type HomeKitType,
   type ExperienceLevel,
 } from "@/lib/coach/types";
 import { londonMidnight } from "@/lib/london-time";
@@ -36,7 +38,10 @@ export interface GeneratedExercise {
   name: string;
   muscleGroup: string;
   sets: number;
-  repsTarget: number;
+  // Null only for a timed hold (plank, dead hang), which carries
+  // durationSecondsTarget instead. Exactly one of the two is set.
+  repsTarget: number | null;
+  durationSecondsTarget: number | null;
   // null the very first time a member does this exercise — no default
   // is guessed at all (see computeWeightKg below); the member logs
   // their own real weight, and RPE-based progression takes over from
@@ -56,6 +61,10 @@ export interface GeneratedExercise {
   // there's no prior rest data to explain against (first time doing this
   // exercise, or its only prior instance never had a rest phase run).
   restChangeReason: string | null;
+  // A harder (level-up) or easier (step-down) ladder rung the app suggests
+  // switching to, with weightChangeReason explaining why. Bodyweight only;
+  // null for almost every exercise. See bodyweight-progression.ts.
+  suggestedExerciseKey: string | null;
 }
 
 export interface GenerateWorkoutInput {
@@ -73,7 +82,7 @@ export interface GenerateWorkoutInput {
   // catalog, no equipment filtering), which is what every gym gets until
   // its pod_resources row is explicitly configured (see
   // getOrCreateWorkoutSession in workout-session.ts).
-  availableEquipment?: EquipmentType[];
+  availableEquipment?: HomeKitType[];
   // Member-chosen "never suggest this again" exclusions (2026-09-06,
   // member_avoided_exercises) — same hard-exclusion tier as injury/
   // equipment, unioned alongside them in every selection function below.
@@ -85,6 +94,12 @@ export interface GenerateWorkoutInput {
   // Undefined/null both mean "no signal yet," same idiom as every other
   // optional history-derived input here.
   lastDurationFeedback?: DurationFeedback | null;
+  // Bodyweight reps/seconds history (2026-12-13) — see
+  // bodyweight-progression.ts. Undefined/[] means no bodyweight history.
+  bodyweightHistory?: BodyweightHistoryEntry[];
+  // True for a session away from the pod (home kit): an empty equipment
+  // list then means bodyweight only, not the full catalogue.
+  strictEquipment?: boolean;
   // Injectable for deterministic phase-boundary testing; defaults to the
   // real current time in production.
   now?: Date;
@@ -162,27 +177,24 @@ function setsForExercise(exercise: CatalogExercise, blockType: BlockType, lastDu
 }
 
 export function generateWorkout(input: GenerateWorkoutInput): GeneratedExercise[] {
-  const { profile, history, lastSession, activeBlock, availableEquipment, avoidedKeys, lastDurationFeedback, now = new Date() } = input;
+  const { profile, history, lastSession, activeBlock, availableEquipment, avoidedKeys, lastDurationFeedback, bodyweightHistory, strictEquipment, now = new Date() } = input;
   const exerciseCount = computeExerciseCount(activeBlock, profile.goal, now);
-  const eligible = selectExercises(profile, lastSession, activeBlock ?? null, availableEquipment, avoidedKeys, exerciseCount);
-  const repsTarget = repsTargetForBlock(activeBlock, profile.goal, now);
-  const blockType = activeBlock?.blockType ?? "hypertrophy";
-  const historyByKey = new Map(history.map((h) => [h.exerciseKey, h]));
+  const eligible = selectExercises(profile, lastSession, activeBlock ?? null, availableEquipment, avoidedKeys, exerciseCount, strictEquipment);
+  const ctx: PlanContext = {
+    profile,
+    historyByKey: new Map(history.map((h) => [h.exerciseKey, h])),
+    bodyweightByKey: new Map((bodyweightHistory ?? []).map((h) => [h.exerciseKey, h])),
+    activeBlock,
+    repsTarget: repsTargetForBlock(activeBlock, profile.goal, now),
+    lastDurationFeedback,
+    excludedKeys: new Set([
+      ...getInjuryExcludedKeys(profile.injuries),
+      ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
+      ...(avoidedKeys ?? []),
+    ]),
+  };
 
-  const generated = eligible.map((exercise) => {
-    const prior = historyByKey.get(exercise.key);
-    return {
-      key: exercise.key,
-      name: exercise.name,
-      muscleGroup: exercise.muscleGroup,
-      sets: setsForExercise(exercise, blockType, lastDurationFeedback),
-      repsTarget,
-      weightTargetKg: computeWeightKgForBlock(exercise, profile, prior, activeBlock),
-      weightChangeReason: describeWeightChangeReason(prior, activeBlock),
-      restSeconds: computeRestSecondsForBlock(exercise, prior, activeBlock),
-      restChangeReason: describeRestChangeReason(exercise, prior, activeBlock),
-    };
-  });
+  const generated = eligible.map((exercise) => planExercise(exercise, ctx));
 
   // Core moves to the end of the session (Carl's call, 2026-09-06) — real
   // programming convention (spinal/ab work last, once the big compound
@@ -244,11 +256,19 @@ export function getInjuryExcludedKeys(injuries: string | null): string[] {
 // member-chosen replacement against the exact same equipment gate
 // generation itself uses. Undefined/empty availableEquipment means
 // unrestricted (an unconfigured pod_resources row) — nothing excluded.
-export function getEquipmentExcludedKeys(availableEquipment: EquipmentType[] | undefined): string[] {
-  if (!availableEquipment || availableEquipment.length === 0) return [];
-  const available = new Set(availableEquipment);
+//
+// strict (2026-12-13): a session away from the pod, where the member told
+// us exactly what kit they have. There an empty list means bodyweight only,
+// and anything needing equipment they didn't tick is excluded.
+export function getEquipmentExcludedKeys(availableEquipment: readonly HomeKitType[] | undefined, strict = false): string[] {
+  if (!strict && (!availableEquipment || availableEquipment.length === 0)) return [];
+  const available = new Set<HomeKitType>(availableEquipment ?? []);
+  // Benches only count in strict (home) mode — every pod has one.
+  const noBench = strict && !available.has("bench");
   return EXERCISE_CATALOG.filter(
-    (exercise) => exercise.requiredEquipment !== null && !available.has(exercise.requiredEquipment)
+    (exercise) =>
+      (exercise.requiredEquipment !== null && !available.has(exercise.requiredEquipment)) ||
+      (noBench && NEEDS_BENCH_KEYS.has(exercise.key))
   ).map((exercise) => exercise.key);
 }
 
@@ -256,16 +276,20 @@ function selectExercises(
   profile: CoachProfile,
   lastSession: RecentSessionSummary | null,
   activeBlock: { blockType: BlockType } | null,
-  availableEquipment: EquipmentType[] | undefined,
+  availableEquipment: HomeKitType[] | undefined,
   avoidedKeys: string[] | undefined,
-  exerciseCount: number
+  exerciseCount: number,
+  strictEquipment?: boolean
 ): CatalogExercise[] {
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
-    ...getEquipmentExcludedKeys(availableEquipment),
+    ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
     ...(avoidedKeys ?? []),
   ]);
-  const safe = EXERCISE_CATALOG.filter((exercise) => !excludedKeys.has(exercise.key));
+  const safe = restrictLaddersToEntryRung(
+    EXERCISE_CATALOG.filter((exercise) => !excludedKeys.has(exercise.key)),
+    profile.experience_level
+  );
 
   // A Strength block softly prefers compound lifts (heavier loads at
   // lower reps are a real place a poorly-chosen isolation exercise would
@@ -574,23 +598,34 @@ export interface GeneratedTemplate {
 // count IS phase-specific (2026-08-29) — templates are already generated
 // fresh per phase (see getTemplateSet's phase_index key), so there's no
 // staleness risk in sizing a template to the phase active when it's built.
+//
+// track "home" (2026-12-13): the A/B/C set for sessions away from the pod.
+// Strict equipment (only the kit the member ticked), no barbell-based
+// Strength focus days (a home Strength block uses the muscle-group rotation
+// with harder ladder rungs instead), and no conditioning moves as straight
+// sets (a burpee isn't a "3 x 12" exercise).
 export function generateWorkoutTemplateSet(input: {
   profile: CoachProfile;
-  availableEquipment?: EquipmentType[];
+  availableEquipment?: HomeKitType[];
   avoidedKeys?: string[];
   activeBlock?: { blockType: BlockType; startedAt: string };
+  track?: "pod" | "home";
   now?: Date;
 }): GeneratedTemplate[] {
-  const { profile, availableEquipment, avoidedKeys, activeBlock, now = new Date() } = input;
+  const { profile, availableEquipment, avoidedKeys, activeBlock, track = "pod", now = new Date() } = input;
+  const isHome = track === "home";
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
-    ...getEquipmentExcludedKeys(availableEquipment),
+    ...getEquipmentExcludedKeys(availableEquipment, isHome),
     ...(avoidedKeys ?? []),
   ]);
-  const safe = EXERCISE_CATALOG.filter((exercise) => !excludedKeys.has(exercise.key));
+  const safe = restrictLaddersToEntryRung(
+    EXERCISE_CATALOG.filter((exercise) => !excludedKeys.has(exercise.key) && !(isHome && exercise.isConditioning)),
+    profile.experience_level
+  );
   const exerciseCount = computeExerciseCount(activeBlock, profile.goal, now);
 
-  if (activeBlock?.blockType === "strength") {
+  if (activeBlock?.blockType === "strength" && !isHome) {
     return TEMPLATE_LETTERS.map((letter) => {
       const exercises = selectStrengthFocusExercises(letter, safe, exerciseCount);
       return { letter, exercises: exercises.map((e) => ({ key: e.key, name: e.name, muscleGroup: e.muscleGroup })) };
@@ -650,16 +685,21 @@ const FOCUS_EXERCISE_MAX = 6;
 // function in this file.
 export function pickFocusExercises(
   profile: CoachProfile,
-  availableEquipment: EquipmentType[] | undefined,
+  availableEquipment: HomeKitType[] | undefined,
   muscleGroups: MuscleGroup[],
-  avoidedKeys?: string[]
+  avoidedKeys?: string[],
+  strictEquipment?: boolean
 ): TemplateExercisePick[] {
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
-    ...getEquipmentExcludedKeys(availableEquipment),
+    ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
     ...(avoidedKeys ?? []),
   ]);
-  const byGroup = muscleGroups.map((group) => EXERCISE_CATALOG.filter((e) => e.muscleGroup === group && !excludedKeys.has(e.key)));
+  const pool = restrictLaddersToEntryRung(
+    EXERCISE_CATALOG.filter((e) => !excludedKeys.has(e.key)),
+    profile.experience_level
+  );
+  const byGroup = muscleGroups.map((group) => pool.filter((e) => e.muscleGroup === group));
 
   const picked: CatalogExercise[] = [];
   for (let round = 0; picked.length < FOCUS_EXERCISE_MAX; round++) {
@@ -688,30 +728,30 @@ export function instantiateTemplate(
   history: ExerciseHistoryEntry[],
   activeBlock: { blockType: BlockType; startedAt: string } | undefined,
   now: Date = new Date(),
-  lastDurationFeedback?: DurationFeedback | null
+  lastDurationFeedback?: DurationFeedback | null,
+  options?: { bodyweightHistory?: BodyweightHistoryEntry[]; excludedKeys?: Set<string> }
 ): GeneratedExercise[] {
-  const repsTarget = repsTargetForBlock(activeBlock, profile.goal, now);
-  const blockType = activeBlock?.blockType ?? "hypertrophy";
-  const historyByKey = new Map(history.map((h) => [h.exerciseKey, h]));
+  const bodyweightHistory = options?.bodyweightHistory ?? [];
+  const ctx: PlanContext = {
+    profile,
+    historyByKey: new Map(history.map((h) => [h.exerciseKey, h])),
+    bodyweightByKey: new Map(bodyweightHistory.map((h) => [h.exerciseKey, h])),
+    activeBlock,
+    repsTarget: repsTargetForBlock(activeBlock, profile.goal, now),
+    lastDurationFeedback,
+    excludedKeys: options?.excludedKeys,
+  };
 
-  const instantiated = templateExercises
-    .map((ex) => {
-      const catalogEntry = EXERCISE_CATALOG.find((c) => c.key === ex.key);
-      if (!catalogEntry) return null;
-      const prior = historyByKey.get(ex.key);
-      return {
-        key: ex.key,
-        name: ex.name,
-        muscleGroup: ex.muscleGroup,
-        sets: setsForExercise(catalogEntry, blockType, lastDurationFeedback),
-        repsTarget,
-        weightTargetKg: computeWeightKgForBlock(catalogEntry, profile, prior, activeBlock),
-        weightChangeReason: describeWeightChangeReason(prior, activeBlock),
-        restSeconds: computeRestSecondsForBlock(catalogEntry, prior, activeBlock),
-        restChangeReason: describeRestChangeReason(catalogEntry, prior, activeBlock),
-      };
-    })
-    .filter((e): e is GeneratedExercise => e !== null);
+  const usedKeys = new Set<string>();
+  const instantiated: GeneratedExercise[] = [];
+  for (const ex of templateExercises) {
+    const templateEntry = EXERCISE_CATALOG.find((c) => c.key === ex.key);
+    if (!templateEntry) continue;
+    const catalogEntry = currentLadderRung(templateEntry, bodyweightHistory, options?.excludedKeys, usedKeys);
+    if (usedKeys.has(catalogEntry.key)) continue;
+    usedKeys.add(catalogEntry.key);
+    instantiated.push(planExercise(catalogEntry, ctx));
+  }
 
   // Core last (see generateWorkout's own identical comment) — applied
   // here too since a template's fixed exercise list is the path an
@@ -721,4 +761,113 @@ export function instantiateTemplate(
   const nonCore = instantiated.filter((e) => e.muscleGroup !== "core");
   const core = instantiated.filter((e) => e.muscleGroup === "core");
   return [...nonCore, ...core];
+}
+
+// Everything planExercise needs that doesn't change per exercise.
+export interface PlanContext {
+  profile: CoachProfile;
+  historyByKey: Map<string, ExerciseHistoryEntry>;
+  bodyweightByKey: Map<string, BodyweightHistoryEntry>;
+  activeBlock: { blockType: BlockType; startedAt: string } | undefined;
+  repsTarget: number;
+  lastDurationFeedback?: DurationFeedback | null;
+  // Needed to offer a ladder level-up/step-down: a suggestion is only ever
+  // made for a rung that passes the same injury/equipment/avoided checks as
+  // generation. Undefined means no suggestions at all.
+  excludedKeys?: Set<string>;
+}
+
+// One catalogue exercise turned into today's prescription. Weighted moves
+// keep the RPE weight rule exactly as before; bodyweight moves (2026-12-13)
+// get reps/seconds progression instead, with no weight target at all.
+export function planExercise(exercise: CatalogExercise, ctx: PlanContext): GeneratedExercise {
+  const { profile, activeBlock, lastDurationFeedback } = ctx;
+  const blockType = activeBlock?.blockType ?? "hypertrophy";
+  const prior = ctx.historyByKey.get(exercise.key);
+  const base = {
+    key: exercise.key,
+    name: exercise.name,
+    muscleGroup: exercise.muscleGroup,
+    sets: setsForExercise(exercise, blockType, lastDurationFeedback),
+    restSeconds: computeRestSecondsForBlock(exercise, prior, activeBlock),
+    restChangeReason: describeRestChangeReason(exercise, prior, activeBlock),
+  };
+
+  if (isBodyweightExercise(exercise)) {
+    const { harder, easier } = ladderNeighbours(exercise, ctx.excludedKeys);
+    const prescription = prescribeBodyweight({ exercise, prior: ctx.bodyweightByKey.get(exercise.key), blockType, harder, easier });
+    return {
+      ...base,
+      repsTarget: prescription.repsTarget,
+      durationSecondsTarget: prescription.durationSecondsTarget,
+      weightTargetKg: null,
+      weightChangeReason: prescription.reason,
+      suggestedExerciseKey: prescription.suggestion?.toKey ?? null,
+    };
+  }
+
+  return {
+    ...base,
+    repsTarget: ctx.repsTarget,
+    durationSecondsTarget: null,
+    weightTargetKg: computeWeightKgForBlock(exercise, profile, prior, activeBlock),
+    weightChangeReason: describeWeightChangeReason(prior, activeBlock),
+    suggestedExerciseKey: null,
+  };
+}
+
+// The adjacent rungs of an exercise's ladder that the member is allowed to
+// do. Only the immediate neighbour: if the next rung is excluded (say it
+// needs a pull-up bar they don't have) there's no suggestion, rather than
+// skipping two rungs at once.
+export function ladderNeighbours(
+  exercise: CatalogExercise,
+  excludedKeys: Set<string> | undefined
+): { harder: CatalogExercise | null; easier: CatalogExercise | null } {
+  if (!exercise.ladder || !excludedKeys) return { harder: null, easier: null };
+  const { family, rung } = exercise.ladder;
+  const find = (target: number) =>
+    EXERCISE_CATALOG.find((e) => e.ladder?.family === family && e.ladder.rung === target && !excludedKeys.has(e.key)) ?? null;
+  return { harder: find(rung + 1), easier: find(rung - 1) };
+}
+
+// Templates fix exercise *selection* for a phase, but a member who accepted
+// a level-up should keep the harder version next time rather than drop
+// back to the template's original rung. So a ladder exercise resolves to
+// whichever rung of its family the member did most recently, provided
+// that rung is still allowed and isn't already in today's plan.
+export function currentLadderRung(
+  templateEntry: CatalogExercise,
+  bodyweightHistory: BodyweightHistoryEntry[],
+  excludedKeys: Set<string> | undefined,
+  usedKeys: Set<string>
+): CatalogExercise {
+  if (!templateEntry.ladder || !excludedKeys) return templateEntry;
+  const family = templateEntry.ladder.family;
+  let latest: { entry: CatalogExercise; rank: number } | null = null;
+  for (const h of bodyweightHistory) {
+    const entry = EXERCISE_CATALOG.find((e) => e.key === h.exerciseKey);
+    if (!entry?.ladder || entry.ladder.family !== family) continue;
+    if (!latest || h.sessionRank < latest.rank) latest = { entry, rank: h.sessionRank };
+  }
+  if (!latest || latest.entry.key === templateEntry.key) return templateEntry;
+  if (excludedKeys.has(latest.entry.key) || usedKeys.has(latest.entry.key)) return templateEntry;
+  return latest.entry;
+}
+
+// Ladder rungs above a member's entry point never appear in a generated
+// plan cold: each family contributes exactly one rung, the highest allowed
+// one at or below LADDER_ENTRY_RUNG for their experience level (falling
+// back to a lower rung when injuries/equipment exclude it). Exercises that
+// aren't in a ladder pass straight through.
+export function restrictLaddersToEntryRung(pool: CatalogExercise[], experience: ExperienceLevel): CatalogExercise[] {
+  const chosen = new Map<LadderFamily, CatalogExercise>();
+  for (const exercise of pool) {
+    if (!exercise.ladder) continue;
+    const { family, rung } = exercise.ladder;
+    if (rung > LADDER_ENTRY_RUNG[family][experience]) continue;
+    const current = chosen.get(family);
+    if (!current || rung > (current.ladder?.rung ?? 0)) chosen.set(family, exercise);
+  }
+  return pool.filter((exercise) => !exercise.ladder || chosen.get(exercise.ladder.family)?.key === exercise.key);
 }
