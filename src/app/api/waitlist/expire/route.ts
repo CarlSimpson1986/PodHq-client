@@ -3,9 +3,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { offerNextWaitlistEntry } from "@/lib/waitlist/offer-next";
 
 /**
- * Safety-net sweep — Vercel Cron hits this once a day (Hobby plan's
- * minimum interval; per-minute cadence needs Pro). Real-time responsiveness
- * doesn't depend on this running often: create_booking()'s own
+ * Safety-net sweep — Vercel Cron hits this every 5 minutes (was once a day
+ * until 2026-12-13; the project is on Pro). This is what passes an ignored
+ * 15-minute offer on to the next person, so it needs to run often.
+ * create_booking()'s own
  * offer_expires_at check (0024_waitlist.sql) means an expired offer stops
  * blocking the slot immediately regardless of whether this route has run,
  * and offerNextWaitlistEntry() also gets called opportunistically from the
@@ -39,7 +40,10 @@ export async function GET(request: NextRequest) {
     .from("waitlist_entries")
     .select("resource_id, slot_start")
     .eq("status", "offered")
-    .lt("offer_expires_at", nowIso);
+    .lt("offer_expires_at", nowIso)
+    // Past slots can't be offered again (offerNextWaitlistEntry returns
+    // early for them), so skip them rather than re-read them every 5 minutes.
+    .gt("slot_start", nowIso);
 
   if (error) {
     console.error("[waitlist] expire sweep failed to query", { error: error.message });

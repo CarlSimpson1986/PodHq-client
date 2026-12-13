@@ -13,6 +13,7 @@ import { subscribeToPush } from "@/lib/push/subscribe";
 import { isNativePushSupported, subscribeToNativePush } from "@/lib/push/native-subscribe";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { isWithinUnlockWindow, unlockWindowAfterMs } from "@/lib/unlock-window";
+import { getUnlockLocation } from "@/lib/unlock-location";
 
 const STATUS_LABELS: Record<Booking["status"], string> = {
   booked: "Booked",
@@ -232,19 +233,12 @@ export function BookingsView({
       // resource the server never checks (found live 2026-09-23 at
       // Fairford Leys). The server remains the real gate either way.
       let position: GeolocationPosition | null = null;
+      let gpsMs: number | undefined;
       const booking = bookings.find((b) => b.id === bookingId);
       if (!booking || requiresLocationFor(resources, booking.resource_id)) {
-        try {
-          position = await new Promise<GeolocationPosition>((resolve, reject) => {
-            if (!navigator.geolocation) {
-              reject(new Error("Geolocation not supported"));
-              return;
-            }
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 60000 });
-          });
-        } catch {
-          position = null;
-        }
+        const location = await getUnlockLocation();
+        position = location.position;
+        gpsMs = location.gpsMs;
       }
 
       const res = await fetch("/api/unlock", {
@@ -253,6 +247,7 @@ export function BookingsView({
         body: JSON.stringify({
           bookingId,
           ...(position ? { latitude: position.coords.latitude, longitude: position.coords.longitude } : {}),
+          ...(gpsMs !== undefined ? { gpsMs } : {}),
         }),
       });
       const body = await res.json();

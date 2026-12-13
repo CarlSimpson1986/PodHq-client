@@ -10,11 +10,14 @@ import { markSessionStartedByBookingId } from "@/lib/coach/workout-session";
 import { getStaffRecipients } from "@/lib/notifications/staff-recipients";
 import { notifyFireAndForget } from "@/lib/notifications/core";
 import { staffUnlockFailedEmail } from "@/lib/notifications/templates";
+import { createStepTimer } from "@/lib/step-timer";
 
 interface PdkProxyResponse {
   status: "ok" | "error";
   message?: string;
   holderId?: string;
+  // podHQ's own per-step durations (ms) for this unlock.
+  timings?: Record<string, number>;
 }
 
 // PDK wants separate first/last names; members.name is one free-text
@@ -30,10 +33,15 @@ function toNewHolder(name: string, email: string | undefined) {
 // tamper-proof (self-reported device location, same as GymFlow's), but
 // consistent with what already protects the rest of the building.
 export async function POST(request: NextRequest) {
+  // Per-step durations (ms), saved on the final pod_access_events row
+  // (timings_ms, podHq 0117) so a slow unlock can be broken down instead
+  // of guessed at. Early "blocked: ..." refusals don't record them.
+  const requestStartedAt = performance.now();
+  const timer = createStepTimer();
   const session = await createSessionClient();
   const {
     data: { user },
-  } = await session.auth.getUser();
+  } = await timer.time("auth", () => session.auth.getUser());
 
   if (!user) {
     return NextResponse.json({ status: "error", message: "Not signed in." }, { status: 401 });
@@ -49,19 +57,19 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ status: "error", message: "Invalid request." }, { status: 400 });
   }
-  const { bookingId, latitude, longitude, door } = parsed.data;
+  const { bookingId, latitude, longitude, door, gpsMs } = parsed.data;
 
   // Tighter than the default 100/min (checkRateLimit's fallback) — this
   // endpoint triggers a real physical door and calls Kisi's API on every
   // request. 100/min was needless headroom for a real member unlocking a
   // real door; 10/min still comfortably covers retries after a genuine
   // failure. Found in the 2026-09-07 pre-launch review.
-  const rateLimit = await checkRateLimit(user.id, "/api/unlock", 10);
+  const rateLimit = await timer.time("rate_limit", () => checkRateLimit(user.id, "/api/unlock", 10));
   if (!rateLimit.allowed) {
     return NextResponse.json({ status: "error", message: "Too many requests. Slow down." }, { status: 429 });
   }
 
-  const member = await getMemberByAuthUserId(user.id);
+  const member = await timer.time("member", () => getMemberByAuthUserId(user.id));
   if (!member) {
     return NextResponse.json({ status: "error", message: "No member profile found." }, { status: 403 });
   }
@@ -74,13 +82,9 @@ export async function POST(request: NextRequest) {
   // have two genuinely overlapping bookings across two different
   // resources (see 0038_pod_resources.sql). member_id + status='booked' in
   // the query itself doubles as the ownership check.
-  const { data: active, error: bookingError } = await admin
-    .from("bookings")
-    .select("*")
-    .eq("id", bookingId)
-    .eq("member_id", member.id)
-    .eq("status", "booked")
-    .maybeSingle();
+  const { data: active, error: bookingError } = await timer.time("booking", async () =>
+    admin.from("bookings").select("*").eq("id", bookingId).eq("member_id", member.id).eq("status", "booked").maybeSingle()
+  );
 
   if (bookingError) {
     return NextResponse.json({ status: "error", message: "Could not look up booking." }, { status: 500 });
@@ -92,11 +96,9 @@ export async function POST(request: NextRequest) {
   // Fetched before the window check below — the unlock window's length
   // depends on this resource's own slot duration (30 min for Hove's
   // Recovery Room, 60 min elsewhere), not a flat assumption.
-  const { data: resource, error: resourceError } = await admin
-    .from("pod_resources")
-    .select("*")
-    .eq("id", active.resource_id)
-    .maybeSingle();
+  const { data: resource, error: resourceError } = await timer.time("resource", async () =>
+    admin.from("pod_resources").select("*").eq("id", active.resource_id).maybeSingle()
+  );
 
   if (resourceError || !resource) {
     return NextResponse.json({ status: "error", message: "This door has no lock configured yet." }, { status: 500 });
@@ -175,6 +177,7 @@ export async function POST(request: NextRequest) {
   // internal /api/pdk/unlock endpoint instead of calling PDK directly.
   let success = false;
   let kisiResponse: string;
+  let podhqSteps: Record<string, number> | undefined;
 
   // The main entrance only exists for a PDK resource that declares one
   // (Hove, 0105) — anywhere else "entrance" is a client bug, not a door to
@@ -204,6 +207,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
+      const proxyStartedAt = performance.now();
       const res = await fetch(`${podhqBaseUrl.replace(/\/$/, "")}/api/pdk/unlock`, {
         method: "POST",
         headers: {
@@ -236,6 +240,8 @@ export async function POST(request: NextRequest) {
         signal: AbortSignal.timeout(25000),
       });
       const payload: PdkProxyResponse = await res.json().catch(() => ({ status: "error", message: `${res.status} (non-JSON response)` }));
+      timer.timings.podhq = Math.round(performance.now() - proxyStartedAt);
+      podhqSteps = payload.timings;
       // Saved even when the unlock itself failed — the holder may still
       // have been created, and a retry must reuse it, not create another.
       if (!member.pdk_holder_id && payload.holderId) {
@@ -273,6 +279,7 @@ export async function POST(request: NextRequest) {
     // skip the pod_access_events insert below entirely, leaving a failed
     // unlock attempt with zero audit trail — found live when an attempt
     // failed and the log had nothing to show for it.
+    const kisiStartedAt = performance.now();
     try {
       const res = await fetch(`https://api.kisi.io/locks/${resource.kisi_lock_id}/unlock`, {
         method: "POST",
@@ -293,9 +300,10 @@ export async function POST(request: NextRequest) {
       const timedOut = err instanceof Error && err.name === "TimeoutError";
       kisiResponse = timedOut ? "request timed out after 10s" : `request failed: ${err instanceof Error ? err.message : String(err)}`;
     }
+    timer.timings.kisi = Math.round(performance.now() - kisiStartedAt);
   }
 
-  await admin.from("pod_access_events").insert({
+  const accessEvent = {
     booking_id: active.id,
     member_id: member.id,
     success,
@@ -303,7 +311,22 @@ export async function POST(request: NextRequest) {
     reported_latitude: latitude ?? null,
     reported_longitude: longitude ?? null,
     distance_meters: distanceToGym ?? null,
+  };
+  const { error: eventError } = await admin.from("pod_access_events").insert({
+    ...accessEvent,
+    timings_ms: {
+      ...(gpsMs !== undefined ? { gps: gpsMs } : {}),
+      ...timer.timings,
+      ...(podhqSteps ? { podhq_steps: podhqSteps } : {}),
+      total: Math.round(performance.now() - requestStartedAt),
+    },
   });
+  // The timings are diagnostics; the audit row itself must never be lost
+  // to them (e.g. timings_ms missing because 0117 hasn't run yet).
+  if (eventError) {
+    console.error("[unlock] access event insert with timings failed, retrying without", { error: eventError.message });
+    await admin.from("pod_access_events").insert(accessEvent);
+  }
 
   // Ties the overall session timer to the moment the member is genuinely
   // in the pod, not whenever they happen to open the workout tab — see

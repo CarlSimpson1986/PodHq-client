@@ -4,6 +4,7 @@ import { useState } from "react";
 import { LockIcon } from "@/components/icons";
 import { UnlockWelcome } from "@/components/unlock-welcome";
 import { primeUnlockSound } from "@/lib/unlock-sound";
+import { getUnlockLocation } from "@/lib/unlock-location";
 
 type Door = "entrance" | "room";
 
@@ -49,18 +50,11 @@ export function DoorUnlockButtons({
       // Same GPS rule as the single-door buttons: only ask when the
       // server will actually check it.
       let position: GeolocationPosition | null = null;
+      let gpsMs: number | undefined;
       if (requiresLocation) {
-        try {
-          position = await new Promise<GeolocationPosition>((resolve, reject) => {
-            if (!navigator.geolocation) {
-              reject(new Error("Geolocation not supported"));
-              return;
-            }
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 60000 });
-          });
-        } catch {
-          position = null;
-        }
+        const location = await getUnlockLocation();
+        position = location.position;
+        gpsMs = location.gpsMs;
       }
 
       const res = await fetch("/api/unlock", {
@@ -70,6 +64,7 @@ export function DoorUnlockButtons({
           bookingId,
           door,
           ...(position ? { latitude: position.coords.latitude, longitude: position.coords.longitude } : {}),
+          ...(gpsMs !== undefined ? { gpsMs } : {}),
         }),
       });
       const body = await res.json();

@@ -18,4 +18,7 @@ export const unlockSchema = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
   door: z.enum(["entrance", "room"]).default("room"),
+  // How long the phone took to give its location (ms), for the unlock's
+  // timings_ms (podHq 0117). Reported by the app, diagnostics only.
+  gpsMs: z.number().int().min(0).max(120000).optional(),
 });

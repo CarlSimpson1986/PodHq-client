@@ -3,7 +3,7 @@
   "crons": [
     {
       "path": "/api/waitlist/expire",
-      "schedule": "0 4 * * *"
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/notifications/win-back",

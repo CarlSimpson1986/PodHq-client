@@ -9,6 +9,7 @@ import { DoorUnlockButtons } from "@/components/door-unlock-buttons";
 import { UnlockWelcome } from "@/components/unlock-welcome";
 import { primeUnlockSound } from "@/lib/unlock-sound";
 import { isWithinUnlockWindow } from "@/lib/unlock-window";
+import { getUnlockLocation } from "@/lib/unlock-location";
 
 function formatSlot(iso: string) {
   const d = new Date(iso);
@@ -63,18 +64,11 @@ export function UpcomingSessionCard({
       // Fairford Leys). The server remains the real gate either way, and
       // returns "Turn on location services" itself when it needs one.
       let position: GeolocationPosition | null = null;
+      let gpsMs: number | undefined;
       if (requiresLocation) {
-        try {
-          position = await new Promise<GeolocationPosition>((resolve, reject) => {
-            if (!navigator.geolocation) {
-              reject(new Error("Geolocation not supported"));
-              return;
-            }
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge: 60000 });
-          });
-        } catch {
-          position = null;
-        }
+        const location = await getUnlockLocation();
+        position = location.position;
+        gpsMs = location.gpsMs;
       }
 
       const res = await fetch("/api/unlock", {
@@ -83,6 +77,7 @@ export function UpcomingSessionCard({
         body: JSON.stringify({
           bookingId: booking.id,
           ...(position ? { latitude: position.coords.latitude, longitude: position.coords.longitude } : {}),
+          ...(gpsMs !== undefined ? { gpsMs } : {}),
         }),
       });
       const body = await res.json();
