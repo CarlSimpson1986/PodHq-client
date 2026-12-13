@@ -18,16 +18,21 @@ export function StartWorkoutView({
   upcomingBookingId,
   savedEquipment,
   bodyweightReady,
+  canGoHarder = false,
 }: {
   upcomingBookingId: number | null;
   savedEquipment: HomeKitType[] | null;
   // False until reviewed calisthenics exercises exist: no-kit sessions
   // aren't offered before then (they'd be a plank or two).
   bodyweightReady: boolean;
+  // A beginner with harder categories still locked: offers "Include harder
+  // exercises" for this one workout (2026-12-13).
+  canGoHarder?: boolean;
 }) {
   const router = useRouter();
   const [step, setStep] = useState<"where" | "kit">("where");
   const [kit, setKit] = useState<Set<HomeKitType>>(new Set(savedEquipment ?? []));
+  const [harder, setHarder] = useState(false);
   const [starting, setStarting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -47,7 +52,7 @@ export function StartWorkoutView({
       const res = await fetch("/api/member/workout/start-elsewhere", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ equipment: [...kit] }),
+        body: JSON.stringify({ equipment: [...kit], harder }),
       });
       const body = await res.json();
       if (body.status !== "ok") {
@@ -108,6 +113,15 @@ export function StartWorkoutView({
         ))}
       </fieldset>
       <p className="text-xs text-card-light-muted">We&apos;ll remember this for next time.</p>
+      {canGoHarder && (
+        <label className="flex items-start gap-3 rounded-lg border border-card-light-border px-4 py-3 text-sm">
+          <input type="checkbox" checked={harder} onChange={(e) => setHarder(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <span className="block font-medium">Include harder exercises</span>
+            <span className="block text-card-light-muted">Just for this workout. Only if you know them already.</span>
+          </span>
+        </label>
+      )}
       {errorMessage && <p className="text-sm text-danger">{errorMessage}</p>}
       <button type="button" disabled={starting || (kit.size === 0 && !bodyweightReady)} onClick={start} className={primaryButton}>
         {starting ? "Building your workout..." : kit.size === 0 ? "Start bodyweight workout" : "Start workout"}

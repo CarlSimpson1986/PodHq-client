@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MUSCLE_GROUPS } from "@/lib/coach/exercise-catalog";
+import { MUSCLE_GROUPS, HARDER_CATEGORIES } from "@/lib/coach/exercise-catalog";
 import { READINESS_LEVELS, HOME_KIT_TYPES } from "@/lib/coach/types";
 
 // Stage 3 (2026-08-29) — mode defaults to "default" so the pre-existing
@@ -61,6 +61,8 @@ export const generateWorkoutSchema = z
     restSeconds: z.number().int().min(0).max(300).optional(),
     restBetweenRoundsSeconds: z.number().int().min(0).max(300).optional(),
     hiitExerciseKeys: z.array(z.string().min(1).max(100)).min(1).max(6).optional(),
+    // "Include harder exercises" for this one workout (2026-12-13).
+    harder: z.boolean().optional(),
   })
   .refine((data) => (data.bookingId === undefined) !== (data.sessionId === undefined), {
     message: "Exactly one of bookingId or sessionId is required.",
@@ -236,4 +238,10 @@ export const durationFeedbackSchema = z.object({
 // with them right now. Empty means bodyweight only. Deduplicated server-side.
 export const startElsewhereSchema = z.object({
   equipment: z.array(z.enum(HOME_KIT_TYPES)).max(HOME_KIT_TYPES.length),
+  harder: z.boolean().optional(),
+});
+
+// Harder-exercise categories ticked on the Coach profile (2026-12-13).
+export const harderCategoriesSchema = z.object({
+  categories: z.array(z.enum(HARDER_CATEGORIES)).max(HARDER_CATEGORIES.length),
 });

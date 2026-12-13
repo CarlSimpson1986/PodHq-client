@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId, hasPremium } from "@/lib/data/member";
 import { getCoachProfile } from "@/lib/coach/coach-profile";
+import { canChooseHarder } from "@/lib/coach/generate-workout";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { PageHero } from "@/components/page-hero";
 import { HomeIcon } from "@/components/icons";
@@ -45,7 +46,7 @@ export default async function ElsewhereWorkoutPage({ params }: { params: Promise
       <PageHero title="Today's Workout" icon={HomeIcon} iconHref="/" />
       <div className="flex-1 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md card-light p-6">
-          <WorkoutView sessionId={sessionIdNum} memberName={member.name} />
+          <WorkoutView sessionId={sessionIdNum} memberName={member.name} canGoHarder={canChooseHarder(coachProfile)} />
         </div>
       </div>
     </main>

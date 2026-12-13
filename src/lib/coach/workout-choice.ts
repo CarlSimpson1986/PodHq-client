@@ -6,6 +6,10 @@ import type { WorkoutChoice } from "@/lib/coach/workout-session";
 // the session generator takes. Shared by both routes (it was a copy in
 // each). The schema's refines guarantee each mode's own fields are present.
 export function toWorkoutChoice(data: z.infer<typeof generateWorkoutSchema>): WorkoutChoice {
+  return { ...modeChoice(data), harder: data.harder === true };
+}
+
+function modeChoice(data: z.infer<typeof generateWorkoutSchema>): WorkoutChoice {
   switch (data.mode) {
     case "focus":
       return { mode: "focus", focusMuscleGroups: data.focusMuscleGroups! };

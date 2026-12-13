@@ -1,4 +1,4 @@
-import { EXERCISE_CATALOG, MIN_LEVEL_BY_KEY, NEEDS_BENCH_KEYS, isBodyweightExercise, type CatalogExercise, type MuscleGroup } from "@/lib/coach/exercise-catalog";
+import { EXERCISE_CATALOG, HARDER_CATEGORIES, HARDER_CATEGORY_BY_KEY, MIN_LEVEL_BY_KEY, NEEDS_BENCH_KEYS, isBodyweightExercise, type CatalogExercise, type MuscleGroup } from "@/lib/coach/exercise-catalog";
 import { LADDER_ENTRY_RUNG, type LadderFamily } from "@/lib/coach/calisthenics-catalog";
 import { prescribeBodyweight, type BodyweightHistoryEntry } from "@/lib/coach/bodyweight-progression";
 import type { CoachProfile, ExerciseHistoryEntry, RecentSessionSummary, DurationFeedback } from "@/lib/coach/coach-profile";
@@ -100,6 +100,9 @@ export interface GenerateWorkoutInput {
   // True for a session away from the pod (home kit): an empty equipment
   // list then means bodyweight only, not the full catalogue.
   strictEquipment?: boolean;
+  // "Include harder exercises" (2026-12-13): swap some picks for harder
+  // moves in the same muscle group — see preferHarderMoves.
+  preferHarder?: boolean;
   // Injectable for deterministic phase-boundary testing; defaults to the
   // real current time in production.
   now?: Date;
@@ -177,9 +180,9 @@ function setsForExercise(exercise: CatalogExercise, blockType: BlockType, lastDu
 }
 
 export function generateWorkout(input: GenerateWorkoutInput): GeneratedExercise[] {
-  const { profile, history, lastSession, activeBlock, availableEquipment, avoidedKeys, lastDurationFeedback, bodyweightHistory, strictEquipment, now = new Date() } = input;
+  const { profile, history, lastSession, activeBlock, availableEquipment, avoidedKeys, lastDurationFeedback, bodyweightHistory, strictEquipment, preferHarder, now = new Date() } = input;
   const exerciseCount = computeExerciseCount(activeBlock, profile.goal, now);
-  const eligible = selectExercises(profile, lastSession, activeBlock ?? null, availableEquipment, avoidedKeys, exerciseCount, strictEquipment);
+  const eligible = selectExercises(profile, lastSession, activeBlock ?? null, availableEquipment, avoidedKeys, exerciseCount, strictEquipment, preferHarder);
   const ctx: PlanContext = {
     profile,
     historyByKey: new Map(history.map((h) => [h.exerciseKey, h])),
@@ -189,7 +192,7 @@ export function generateWorkout(input: GenerateWorkoutInput): GeneratedExercise[
     lastDurationFeedback,
     excludedKeys: new Set([
       ...getInjuryExcludedKeys(profile.injuries),
-      ...getLevelExcludedKeys(profile.experience_level),
+      ...getLevelExcludedKeys(profile.experience_level, unlockedCategoriesFor(profile)),
       ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
       ...(avoidedKeys ?? []),
     ]),
@@ -248,10 +251,29 @@ function injuryKeywordVariants(keyword: string): string[] {
 const LEVEL_RANK: Record<ExperienceLevel, number> = { beginner: 0, intermediate: 1, advanced: 2 };
 
 // Exercises above the member's experience level — see MIN_LEVEL_BY_KEY.
-export function getLevelExcludedKeys(level: ExperienceLevel): string[] {
+// A category the member unlocked (on their profile, or "Include harder
+// exercises" for one workout) lets its intermediate moves through;
+// advanced moves still need an advanced level.
+export function getLevelExcludedKeys(level: ExperienceLevel, unlocked: readonly string[] = []): string[] {
+  const unlockedSet = new Set(unlocked);
   return Object.entries(MIN_LEVEL_BY_KEY)
-    .filter(([, minLevel]) => LEVEL_RANK[minLevel] > LEVEL_RANK[level])
+    .filter(([key, minLevel]) => {
+      if (LEVEL_RANK[minLevel] <= LEVEL_RANK[level]) return false;
+      return !(minLevel === "intermediate" && unlockedSet.has(HARDER_CATEGORY_BY_KEY[key]));
+    })
     .map(([key]) => key);
+}
+
+// Whether to offer "Include harder exercises": only a beginner has
+// anything to gain, and not once they've ticked every category.
+export function canChooseHarder(profile: Pick<CoachProfile, "experience_level" | "unlocked_exercise_categories">): boolean {
+  return profile.experience_level === "beginner" && HARDER_CATEGORIES.some((c) => !(profile.unlocked_exercise_categories ?? []).includes(c));
+}
+
+// The categories in force for a profile: the ones it ticked, or all of
+// them for a one-off harder workout.
+export function unlockedCategoriesFor(profile: Pick<CoachProfile, "unlocked_exercise_categories">, harder = false): readonly string[] {
+  return harder ? HARDER_CATEGORIES : (profile.unlocked_exercise_categories ?? []);
 }
 
 export function getInjuryExcludedKeys(injuries: string | null): string[] {
@@ -289,11 +311,12 @@ function selectExercises(
   availableEquipment: HomeKitType[] | undefined,
   avoidedKeys: string[] | undefined,
   exerciseCount: number,
-  strictEquipment?: boolean
+  strictEquipment?: boolean,
+  preferHarder?: boolean
 ): CatalogExercise[] {
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
-    ...getLevelExcludedKeys(profile.experience_level),
+    ...getLevelExcludedKeys(profile.experience_level, unlockedCategoriesFor(profile)),
     ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
     ...(avoidedKeys ?? []),
   ]);
@@ -321,7 +344,27 @@ function selectExercises(
     : blockPool;
 
   const pool = rotated.length >= exerciseCount ? rotated : blockPool;
-  return pool.slice(0, exerciseCount);
+  const picked = pool.slice(0, exerciseCount);
+  return preferHarder ? preferHarderMoves(picked, pool) : picked;
+}
+
+// A member who asked for a harder workout should get one, not just be
+// allowed one: the picks follow catalogue order, which lists the easier
+// moves first. Swaps up to half the session for levelled moves
+// (MIN_LEVEL_BY_KEY) in the same muscle group, from the already-filtered
+// pool, so the session keeps its balance and every exclusion still holds.
+export function preferHarderMoves(picked: CatalogExercise[], pool: CatalogExercise[]): CatalogExercise[] {
+  const maxSwaps = Math.ceil(picked.length / 2);
+  const used = new Set(picked.map((e) => e.key));
+  let swaps = picked.filter((e) => MIN_LEVEL_BY_KEY[e.key]).length;
+  return picked.map((exercise) => {
+    if (swaps >= maxSwaps || MIN_LEVEL_BY_KEY[exercise.key]) return exercise;
+    const harder = pool.find((c) => MIN_LEVEL_BY_KEY[c.key] && c.muscleGroup === exercise.muscleGroup && !used.has(c.key));
+    if (!harder) return exercise;
+    used.add(harder.key);
+    swaps++;
+    return harder;
+  });
 }
 
 // null the very first time (see GeneratedExercise's own comment) — no
@@ -627,7 +670,7 @@ export function generateWorkoutTemplateSet(input: {
   const isHome = track === "home";
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
-    ...getLevelExcludedKeys(profile.experience_level),
+    ...getLevelExcludedKeys(profile.experience_level, unlockedCategoriesFor(profile)),
     ...getEquipmentExcludedKeys(availableEquipment, isHome),
     ...(avoidedKeys ?? []),
   ]);
@@ -700,11 +743,12 @@ export function pickFocusExercises(
   availableEquipment: HomeKitType[] | undefined,
   muscleGroups: MuscleGroup[],
   avoidedKeys?: string[],
-  strictEquipment?: boolean
+  strictEquipment?: boolean,
+  preferHarder?: boolean
 ): TemplateExercisePick[] {
   const excludedKeys = new Set([
     ...getInjuryExcludedKeys(profile.injuries),
-    ...getLevelExcludedKeys(profile.experience_level),
+    ...getLevelExcludedKeys(profile.experience_level, unlockedCategoriesFor(profile)),
     ...getEquipmentExcludedKeys(availableEquipment, strictEquipment),
     ...(avoidedKeys ?? []),
   ]);
@@ -725,7 +769,7 @@ export function pickFocusExercises(
     if (picked.length === before) break; // every chosen group's candidates exhausted
   }
 
-  return picked.map((e) => ({ key: e.key, name: e.name, muscleGroup: e.muscleGroup }));
+  return (preferHarder ? preferHarderMoves(picked, pool) : picked).map((e) => ({ key: e.key, name: e.name, muscleGroup: e.muscleGroup }));
 }
 
 // Turns a chosen template's fixed exercise list into a live plan —

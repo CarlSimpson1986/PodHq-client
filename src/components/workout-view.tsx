@@ -211,7 +211,8 @@ type Phase =
   // afterward like the other two formats do.
   | "hiit-tally";
 
-type GenerateChoice =
+// harder: "Include harder exercises" for this one workout (2026-12-13).
+type GenerateChoice = (
   | { mode: "default" }
   | { mode: "focus"; focusMuscleGroups: MuscleGroup[] }
   | { mode: "custom"; customExerciseKeys: string[]; customExerciseRests?: Record<string, number> }
@@ -241,7 +242,8 @@ type GenerateChoice =
       targetRounds: number;
       restBetweenRoundsSeconds: number;
       hiitExerciseKeys: string[];
-    };
+    }
+) & { harder?: boolean };
 
 // Rest defaults offered in the custom builder (Stage 1, 2026-08-29) — same
 // two values Carl set for Hypertrophy's assumed rest (see
@@ -363,6 +365,7 @@ export function WorkoutView({
   sessionId,
   memberName,
   justUnlocked = false,
+  canGoHarder = false,
 }: {
   // A booked pod session (bookingId), or a session started away from the
   // pod (sessionId, 2026-12-13 "track any workout"). Exactly one is given.
@@ -380,12 +383,16 @@ export function WorkoutView({
   // hype paragraph before seeing today's plan) and shows a one-time
   // personal welcome instead.
   justUnlocked?: boolean;
+  // A beginner with harder categories still locked (see canChooseHarder):
+  // offers "Harder workout" and a harder focus day.
+  canGoHarder?: boolean;
 }) {
   const exerciseVideoOverrides = useExerciseVideoOverrides();
   const firstName = memberName.split(" ")[0] || memberName;
   const [phase, setPhase] = useState<Phase>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [focusSelection, setFocusSelection] = useState<MuscleGroup[]>([]);
+  const [focusHarder, setFocusHarder] = useState(false);
   const [customSelection, setCustomSelection] = useState<string[]>([]);
   const [customRests, setCustomRests] = useState<Record<string, number>>({});
   const [restSecondsRemaining, setRestSecondsRemaining] = useState(0);
@@ -938,6 +945,18 @@ export function WorkoutView({
           >
             Build your own
           </button>
+          {canGoHarder && (
+            <button
+              type="button"
+              onClick={() => changeMode({ mode: "default", harder: true })}
+              className="w-full rounded-lg border border-card-light-border px-4 py-3 text-center hover:bg-card-border/10"
+            >
+              <span className="block text-base font-semibold text-card-light-foreground">Harder workout</span>
+              <span className="block text-sm text-card-light-muted">
+                Adds barbell lifts, kettlebell swings, jumping and hanging moves. Only if you know them already.
+              </span>
+            </button>
+          )}
         </div>
         <button type="button" onClick={() => setPhase("overview")} className="block w-full text-center text-xs font-medium text-card-light-muted underline">
           ← Back
@@ -972,11 +991,20 @@ export function WorkoutView({
             );
           })}
         </div>
+        {canGoHarder && (
+          <label className="flex items-start gap-3 rounded-lg border border-card-light-border px-4 py-3 text-sm">
+            <input type="checkbox" checked={focusHarder} onChange={(e) => setFocusHarder(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <span className="block font-medium">Include harder exercises</span>
+              <span className="block text-card-light-muted">Barbell, kettlebell, jumping and hanging moves. Only if you know them already.</span>
+            </span>
+          </label>
+        )}
         <button
           type="button"
           disabled={focusSelection.length === 0}
           className={buttonClass}
-          onClick={() => changeMode({ mode: "focus", focusMuscleGroups: focusSelection })}
+          onClick={() => changeMode({ mode: "focus", focusMuscleGroups: focusSelection, harder: focusHarder })}
         >
           Generate workout →
         </button>

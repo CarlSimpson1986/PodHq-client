@@ -115,48 +115,80 @@ export const NEEDS_BENCH_KEYS: ReadonlySet<string> = new Set([
 // dumbbell, machine and cable versions instead. Absent = any level.
 // Calisthenics ladder exercises aren't listed: their entry rung by
 // experience and one-step level-ups already gate them.
-export const MIN_LEVEL_BY_KEY: Readonly<Record<string, "intermediate" | "advanced">> = {
-  // Free-weight barbell lifts
-  barbell_squat: "intermediate",
-  barbell_front_squat: "intermediate",
-  barbell_box_squat_full_sit: "intermediate",
-  barbell_box_squat_tap_and_go: "intermediate",
-  barbell_bench_press: "intermediate",
-  barbell_incline_bench_press: "intermediate",
-  barbell_deadlift: "intermediate",
-  romanian_deadlift: "intermediate",
-  barbell_deficit_romanian_deadlift: "intermediate",
-  barbell_overhead_press: "intermediate",
-  barbell_bent_over_row: "intermediate",
-  barbell_bent_over_row_supinated: "intermediate",
-  barbell_walking_lunge: "intermediate",
-  barbell_step_up: "intermediate",
-  barbell_split_squat: "intermediate",
-  barbell_alternating_reverse_lunge: "intermediate",
-  // Harder dumbbell/cable patterns
-  dumbbell_bulgarian_split_squat: "intermediate",
-  dumbbell_deficit_reverse_lunge: "intermediate",
-  dumbbell_pullover: "intermediate",
-  dumbbell_skull_crusher: "intermediate",
-  cable_single_leg_romanian_deadlift: "intermediate",
-  // Kettlebell ballistics and skill lifts
-  kettlebell_double_arm_swing: "intermediate",
-  kettlebell_alternating_swing: "intermediate",
-  kettlebell_single_arm_swing: "intermediate",
-  kettlebell_double_arm_clean: "intermediate",
-  kettlebell_bottoms_up_press: "intermediate",
-  kettlebell_high_plank_drag: "intermediate",
-  kettlebell_power_clean_and_press: "advanced",
-  kettlebell_squat_clean_and_press: "advanced",
-  // Jumping, hanging and lower-back-loading bodyweight moves
-  burpee: "intermediate",
-  jump_squats: "intermediate",
-  skater_jump: "intermediate",
-  hanging_leg_raise: "intermediate",
-  lying_leg_raises: "intermediate",
-  windscreen_wipers: "intermediate",
-  diamond_push_up: "intermediate",
+//
+// Grouped by category so a member can choose harder work themselves
+// (Carl, 2026-12-13): ticking a category on their Coach profile, or
+// "Include harder exercises" for one workout, unlocks its intermediate
+// moves. Advanced moves still need an advanced experience level.
+export const HARDER_CATEGORIES = ["barbell", "dumbbell_cable", "kettlebell", "jumping", "bodyweight"] as const;
+export type HarderCategory = (typeof HARDER_CATEGORIES)[number];
+
+export const HARDER_CATEGORY_LABELS: Readonly<Record<HarderCategory, { label: string; description: string }>> = {
+  barbell: { label: "Barbell lifts", description: "Squat, bench press, deadlift, overhead press, rows and lunges with a barbell." },
+  dumbbell_cable: { label: "Harder dumbbell and cable moves", description: "Bulgarian split squat, deficit lunge, pullover, skull crusher, single-leg cable RDL." },
+  kettlebell: { label: "Kettlebell swings and cleans", description: "Swings, cleans, the bottoms-up press and plank drag." },
+  jumping: { label: "Jumping moves", description: "Burpees, jump squats and skater jumps." },
+  bodyweight: { label: "Hanging and advanced core", description: "Hanging and lying leg raises, windscreen wipers, diamond push-ups." },
 };
+
+type GatedLevel = "intermediate" | "advanced";
+
+const LEVEL_GATES: Readonly<Record<HarderCategory, Readonly<Record<string, GatedLevel>>>> = {
+  barbell: {
+    barbell_squat: "intermediate",
+    barbell_front_squat: "intermediate",
+    barbell_box_squat_full_sit: "intermediate",
+    barbell_box_squat_tap_and_go: "intermediate",
+    barbell_bench_press: "intermediate",
+    barbell_incline_bench_press: "intermediate",
+    barbell_deadlift: "intermediate",
+    romanian_deadlift: "intermediate",
+    barbell_deficit_romanian_deadlift: "intermediate",
+    barbell_overhead_press: "intermediate",
+    barbell_bent_over_row: "intermediate",
+    barbell_bent_over_row_supinated: "intermediate",
+    barbell_walking_lunge: "intermediate",
+    barbell_step_up: "intermediate",
+    barbell_split_squat: "intermediate",
+    barbell_alternating_reverse_lunge: "intermediate",
+  },
+  dumbbell_cable: {
+    dumbbell_bulgarian_split_squat: "intermediate",
+    dumbbell_deficit_reverse_lunge: "intermediate",
+    dumbbell_pullover: "intermediate",
+    dumbbell_skull_crusher: "intermediate",
+    cable_single_leg_romanian_deadlift: "intermediate",
+  },
+  kettlebell: {
+    kettlebell_double_arm_swing: "intermediate",
+    kettlebell_alternating_swing: "intermediate",
+    kettlebell_single_arm_swing: "intermediate",
+    kettlebell_double_arm_clean: "intermediate",
+    kettlebell_bottoms_up_press: "intermediate",
+    kettlebell_high_plank_drag: "intermediate",
+    kettlebell_power_clean_and_press: "advanced",
+    kettlebell_squat_clean_and_press: "advanced",
+  },
+  jumping: {
+    burpee: "intermediate",
+    jump_squats: "intermediate",
+    skater_jump: "intermediate",
+  },
+  bodyweight: {
+    hanging_leg_raise: "intermediate",
+    lying_leg_raises: "intermediate",
+    windscreen_wipers: "intermediate",
+    diamond_push_up: "intermediate",
+  },
+};
+
+export const MIN_LEVEL_BY_KEY: Readonly<Record<string, GatedLevel>> = Object.fromEntries(
+  Object.values(LEVEL_GATES).flatMap((gates) => Object.entries(gates))
+);
+
+export const HARDER_CATEGORY_BY_KEY: Readonly<Record<string, HarderCategory>> = Object.fromEntries(
+  HARDER_CATEGORIES.flatMap((category) => Object.keys(LEVEL_GATES[category]).map((key) => [key, category]))
+);
 
 // Bodyweight exercises (no kit, or only something to hang from or push up
 // on) get reps/seconds progression instead of weight progression — see

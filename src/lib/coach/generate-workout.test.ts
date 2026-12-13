@@ -3,6 +3,7 @@ import {
   generateWorkout,
   getInjuryExcludedKeys,
   getLevelExcludedKeys,
+  canChooseHarder,
   getEquipmentExcludedKeys,
   generateWorkoutTemplateSet,
   instantiateTemplate,
@@ -12,7 +13,7 @@ import {
   planExercise,
 } from "./generate-workout";
 import type { CoachProfile } from "./coach-profile";
-import { EXERCISE_CATALOG, PENDING_REVIEW_EXERCISES, NEEDS_BENCH_KEYS, MIN_LEVEL_BY_KEY } from "./exercise-catalog";
+import { EXERCISE_CATALOG, PENDING_REVIEW_EXERCISES, NEEDS_BENCH_KEYS, MIN_LEVEL_BY_KEY, HARDER_CATEGORIES, HARDER_CATEGORY_BY_KEY } from "./exercise-catalog";
 import { CALISTHENICS_EXERCISES, LADDER_FAMILIES, LADDER_ENTRY_RUNG } from "./calisthenics-catalog";
 import { NEW_EXERCISES } from "./new-exercises";
 
@@ -34,6 +35,7 @@ function profile(overrides: Partial<CoachProfile> = {}): CoachProfile {
     food_preferences: null,
     nutrition_tracking_mode: "calorie_counting",
     home_equipment: null,
+    unlocked_exercise_categories: [],
     ...overrides,
   };
 }
@@ -947,5 +949,72 @@ describe("exercise levels (2026-12-13)", () => {
       expect(keys.length).toBeGreaterThan(0);
       expect(keys.filter((key) => beginner.has(key))).toEqual([]);
     }
+  });
+});
+
+describe("harder exercise categories (2026-12-13)", () => {
+  it("unlocks a ticked category's intermediate moves for a beginner, and nothing else", () => {
+    const excluded = new Set(getLevelExcludedKeys("beginner", ["barbell"]));
+    expect(excluded.has("barbell_squat")).toBe(false);
+    expect(excluded.has("barbell_deadlift")).toBe(false);
+    expect(excluded.has("kettlebell_double_arm_swing")).toBe(true);
+    expect(excluded.has("burpee")).toBe(true);
+  });
+
+  it("never unlocks an advanced move through a category", () => {
+    const excluded = new Set(getLevelExcludedKeys("beginner", [...HARDER_CATEGORIES]));
+    expect(excluded.has("kettlebell_double_arm_swing")).toBe(false);
+    expect([...excluded].sort()).toEqual(["kettlebell_power_clean_and_press", "kettlebell_squat_clean_and_press"]);
+    expect(getLevelExcludedKeys("intermediate", [...HARDER_CATEGORIES]).sort()).toEqual(["kettlebell_power_clean_and_press", "kettlebell_squat_clean_and_press"]);
+  });
+
+  it("gives every levelled exercise a category", () => {
+    for (const key of Object.keys(MIN_LEVEL_BY_KEY)) {
+      expect(HARDER_CATEGORIES).toContain(HARDER_CATEGORY_BY_KEY[key]);
+    }
+  });
+
+  it("offers the harder option only to beginners with something still locked", () => {
+    expect(canChooseHarder({ experience_level: "beginner", unlocked_exercise_categories: [] })).toBe(true);
+    expect(canChooseHarder({ experience_level: "beginner", unlocked_exercise_categories: ["barbell"] })).toBe(true);
+    expect(canChooseHarder({ experience_level: "beginner", unlocked_exercise_categories: [...HARDER_CATEGORIES] })).toBe(false);
+    expect(canChooseHarder({ experience_level: "intermediate", unlocked_exercise_categories: [] })).toBe(false);
+  });
+
+  it("builds a beginner's plan with barbell lifts once they tick barbell", () => {
+    const templates = generateWorkoutTemplateSet({
+      profile: profile({ experience_level: "beginner", unlocked_exercise_categories: ["barbell"] }),
+      availableEquipment: [],
+      activeBlock: { blockType: "strength", startedAt: "2026-01-01T00:00:00.000Z" },
+      track: "pod",
+      now: new Date("2026-01-02T12:00:00.000Z"),
+    });
+    const keys = templates.flatMap((t) => t.exercises.map((e) => e.key));
+    expect(keys.some((key) => HARDER_CATEGORY_BY_KEY[key] === "barbell")).toBe(true);
+    expect(keys.filter((key) => MIN_LEVEL_BY_KEY[key] && HARDER_CATEGORY_BY_KEY[key] !== "barbell")).toEqual([]);
+  });
+});
+
+describe("harder workouts pick harder moves (2026-12-13)", () => {
+  it("swaps up to half a focus day for levelled moves in the same muscle group", () => {
+    const beginner = profile({ experience_level: "beginner", unlocked_exercise_categories: [...HARDER_CATEGORIES] });
+    const normal = pickFocusExercises(beginner, [], ["core"]);
+    const harder = pickFocusExercises(beginner, [], ["core"], [], false, true);
+    const levelled = harder.filter((e) => MIN_LEVEL_BY_KEY[e.key]);
+    expect(normal.filter((e) => MIN_LEVEL_BY_KEY[e.key])).toEqual([]);
+    expect(levelled.length).toBeGreaterThan(0);
+    expect(levelled.length).toBeLessThanOrEqual(Math.ceil(harder.length / 2));
+    expect(harder.every((e) => e.muscleGroup === "core")).toBe(true);
+    expect(new Set(harder.map((e) => e.key)).size).toBe(harder.length);
+  });
+
+  it("puts barbell lifts in a harder full-body workout", () => {
+    const plan = generateWorkout({
+      profile: profile({ experience_level: "beginner", unlocked_exercise_categories: [...HARDER_CATEGORIES] }),
+      history: [],
+      lastSession: null,
+      preferHarder: true,
+    });
+    expect(plan.some((e) => MIN_LEVEL_BY_KEY[e.key])).toBe(true);
   });
 });

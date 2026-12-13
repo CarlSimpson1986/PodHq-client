@@ -8,6 +8,7 @@ import { PageHero } from "@/components/page-hero";
 import { MemberBottomNav } from "@/components/member-bottom-nav";
 import { CoachProfileEditForm } from "@/components/coach-profile-edit-form";
 import { DailyHabitsCard } from "@/components/daily-habits-card";
+import { HarderExercisesCard } from "@/components/harder-exercises-card";
 
 // The Profile tab — metrics/goals/plan, editable (the earlier onboarding
 // flow had no way to come back and change any of this afterwards).
@@ -61,6 +62,10 @@ export default async function CoachProfilePage() {
               }}
             />
           </div>
+
+          {coachProfile.experience_level === "beginner" && (
+            <HarderExercisesCard initial={coachProfile.unlocked_exercise_categories ?? []} />
+          )}
 
           {/* Body measurement trends moved to /progress (2026-09-01) —
               this page duplicated it. */}

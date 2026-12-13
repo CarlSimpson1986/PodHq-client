@@ -10,6 +10,7 @@ import {
   generateWorkoutTemplateSet,
   instantiateTemplate,
   pickFocusExercises,
+  unlockedCategoriesFor,
   planExercise,
   repsTargetForBlock,
   type GeneratedExercise,
@@ -18,7 +19,7 @@ import {
 import { getTemplateSet, createTemplateSet, countSessionsForTemplates, deleteTemplatesForTrack, type TemplateTrack } from "@/lib/coach/workout-templates";
 import type { BodyweightHistoryEntry } from "@/lib/coach/bodyweight-progression";
 import { getAvoidedExerciseKeys, avoidExercise } from "@/lib/coach/avoided-exercises";
-import { EXERCISE_CATALOG, type CatalogExercise, type MuscleGroup } from "@/lib/coach/exercise-catalog";
+import { EXERCISE_CATALOG, HARDER_CATEGORIES, type CatalogExercise, type HarderCategory, type MuscleGroup } from "@/lib/coach/exercise-catalog";
 import { narrateSessionIntro, narratePostSession } from "@/lib/coach-bot";
 import { getBlockHistory } from "@/lib/coach/training-blocks";
 import { getActiveBlock } from "@/lib/coach/training-block-state";
@@ -213,6 +214,11 @@ export type SessionLocation = "pod" | "elsewhere";
 export interface EquipmentScope {
   list: HomeKitType[];
   strict: boolean;
+  // "Include harder exercises" for this one workout (2026-12-13, 0119):
+  // every category's intermediate moves are allowed, whatever the
+  // member's level or profile ticks. Stored on the session so its swap
+  // list matches what it was built with.
+  harder?: boolean;
 }
 
 // A booked pod session, or one started anywhere else with no booking
@@ -238,23 +244,32 @@ export function homeEquipmentScope(profile: Pick<CoachProfile, "home_equipment">
 // kit for one started elsewhere.
 async function getSessionEquipmentScope(sessionId: number, profile: CoachProfile | null): Promise<EquipmentScope> {
   const admin = createAdminClient();
-  const { data, error } = await admin.from("workout_sessions").select("resource_id, location").eq("id", sessionId).maybeSingle();
+  const { data, error } = await admin.from("workout_sessions").select("resource_id, location, harder").eq("id", sessionId).maybeSingle();
   if (error) throw new Error(error.message);
-  if (data?.location === "elsewhere") return homeEquipmentScope(profile);
-  return data?.resource_id ? getPodEquipmentScope(data.resource_id) : { list: [], strict: false };
+  const harder = data?.harder === true;
+  if (data?.location === "elsewhere") return { ...homeEquipmentScope(profile), harder };
+  const kit = data?.resource_id ? await getPodEquipmentScope(data.resource_id) : { list: [], strict: false };
+  return { ...kit, harder };
+}
+
+async function getSessionHarder(sessionId: number): Promise<boolean> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.from("workout_sessions").select("harder").eq("id", sessionId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.harder === true;
 }
 
 // A missing profile is treated as a beginner for the level filter — the
 // safe default when we don't know.
 function combineExcludedKeys(
-  profile: Pick<CoachProfile, "injuries" | "experience_level"> | null,
+  profile: Pick<CoachProfile, "injuries" | "experience_level" | "unlocked_exercise_categories"> | null,
   equipment: EquipmentScope,
   avoidedKeys: string[] = []
 ): string[] {
   return [
     ...new Set([
       ...getInjuryExcludedKeys(profile?.injuries ?? null),
-      ...getLevelExcludedKeys(profile?.experience_level ?? "beginner"),
+      ...getLevelExcludedKeys(profile?.experience_level ?? "beginner", unlockedCategoriesFor(profile ?? { unlocked_exercise_categories: [] }, equipment.harder)),
       ...getEquipmentExcludedKeys(equipment.list, equipment.strict),
       ...avoidedKeys,
     ]),
@@ -330,7 +345,10 @@ export interface AmrapExercisePick {
 // than reusing "exercises"/"amrapExercises" — those two formats sharing
 // one field name already caused a real client/server mismatch bug once
 // (see workout-view.tsx's GenerateChoice comment).
-export type WorkoutChoice =
+// harder: "Include harder exercises" for this one workout — see
+// EquipmentScope.harder. A harder default-mode day is off-plan (no A/B/C
+// template), like a focus day.
+export type WorkoutChoice = (
   | { mode: "default" }
   | { mode: "focus"; focusMuscleGroups: MuscleGroup[] }
   | { mode: "custom"; customExerciseKeys: string[]; customExerciseRests?: Record<string, number> }
@@ -343,7 +361,8 @@ export type WorkoutChoice =
       rounds: number;
       restBetweenRoundsSeconds: number;
       exerciseKeys: string[];
-    };
+    }
+) & { harder?: boolean };
 
 // A session the member already confirmed a recovery adjustment on must
 // never show the banner again or be re-discountable — without this,
@@ -473,7 +492,7 @@ async function resolveTemplatedPlan(
   // A plan saved before the level rules (or before the member lowered
   // their experience level) can hold exercises now above their level.
   // Rebuild it once rather than keep prescribing them until next phase.
-  const aboveLevel = new Set(getLevelExcludedKeys(profile.experience_level));
+  const aboveLevel = new Set(getLevelExcludedKeys(profile.experience_level, unlockedCategoriesFor(profile)));
   if (templates.some((t) => t.exercises.some((e) => aboveLevel.has(e.key)))) {
     await deleteTemplatesForTrack(memberId, track);
     const regenerated = generateWorkoutTemplateSet({ profile, availableEquipment: equipment.list, avoidedKeys, activeBlock, track });
@@ -534,9 +553,10 @@ async function loadExistingSessionDetail(memberId: number, sessionId: number, eq
   const existingProfile = await getCoachProfile(memberId);
   const existingAvoidedKeys = await getAvoidedExerciseKeys(memberId);
   const detail = await loadSessionDetail(sessionId);
+  const scope = { ...equipment, harder: await getSessionHarder(sessionId) };
   return {
     ...detail,
-    excludedExerciseKeys: combineExcludedKeys(existingProfile, equipment, existingAvoidedKeys),
+    excludedExerciseKeys: combineExcludedKeys(existingProfile, scope, existingAvoidedKeys),
     recoveryAdvice: await getRecoveryAdvice(memberId, sessionId),
     readinessCheck: await getReadinessCheckSafe(sessionId),
     painCaution: await getPainCautionForSession(
@@ -596,7 +616,8 @@ async function deleteUnstartedSession(sessionId: number): Promise<void> {
 export async function startElsewhereSession(
   memberId: number,
   memberName: string,
-  homeEquipment: HomeKitType[]
+  homeEquipment: HomeKitType[],
+  harder = false
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null; resumed: boolean }> {
   const admin = createAdminClient();
   const profile = await getCoachProfile(memberId);
@@ -630,8 +651,28 @@ export async function startElsewhereSession(
     await deleteUnstartedSession(session.id);
   }
 
-  const { detail } = await generateAndPersistSession(memberId, { kind: "elsewhere" }, memberName, { mode: "default" }, equipment, false);
+  const { detail } = await generateAndPersistSession(memberId, { kind: "elsewhere" }, memberName, { mode: "default", harder }, equipment, false);
   return { detail, introNarration: null, resumed: false };
+}
+
+// Saves the harder-exercise categories ticked on the Coach profile
+// (2026-12-13). If they changed, both saved A/B/C sets are rebuilt so the
+// next workout reflects the choice rather than waiting for the next phase.
+export async function setUnlockedExerciseCategories(memberId: number, categories: HarderCategory[]): Promise<void> {
+  const profile = await getCoachProfile(memberId);
+  if (!profile) throw new Error("coach_profile_missing");
+  const next = HARDER_CATEGORIES.filter((c) => categories.includes(c));
+  const current = HARDER_CATEGORIES.filter((c) => (profile.unlocked_exercise_categories ?? []).includes(c));
+  if (next.join(",") === current.join(",")) return;
+
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("coach_profiles")
+    .update({ unlocked_exercise_categories: next, updated_at: new Date().toISOString() })
+    .eq("member_id", memberId);
+  if (error) throw new Error(error.message);
+  await deleteTemplatesForTrack(memberId, "pod");
+  await deleteTemplatesForTrack(memberId, "home");
 }
 
 // "Change today's workout" for an elsewhere session. Same rule as the
@@ -721,6 +762,8 @@ async function generateAndPersistSession(
   narrate = true
 ): Promise<{ detail: WorkoutSessionDetail; introNarration: string | null }> {
   const admin = createAdminClient();
+  const harder = choice.harder === true;
+  equipment = { ...equipment, harder };
 
   // AMRAP/Rounds-For-Time are a genuinely different shape from every other
   // mode below — no RPE-driven weight/reps computation at all (the
@@ -743,10 +786,12 @@ async function generateAndPersistSession(
     return generateHiitSession(admin, memberId, target, choice, equipment);
   }
 
-  const profile = await getCoachProfile(memberId);
-  if (!profile) {
+  const savedProfile = await getCoachProfile(memberId);
+  if (!savedProfile) {
     throw new Error("coach_profile_missing");
   }
+  // A harder workout plans as if every category were ticked.
+  const profile: CoachProfile = harder ? { ...savedProfile, unlocked_exercise_categories: [...HARDER_CATEGORIES] } : savedProfile;
 
   // Decline-detection (2026-09-08) needs the last 3 real appearances of a
   // compound lift, and under an A/B/C rotation a given lift only appears in
@@ -773,7 +818,7 @@ async function generateAndPersistSession(
   let restByKey: Record<string, number> | undefined;
 
   if (choice.mode === "focus") {
-    const picks = pickFocusExercises(profile, equipment.list, choice.focusMuscleGroups, avoidedKeys, equipment.strict);
+    const picks = pickFocusExercises(profile, equipment.list, choice.focusMuscleGroups, avoidedKeys, equipment.strict, harder);
     plan = instantiateTemplate(picks, profile, history, activeBlock, new Date(), lastDurationFeedback, planOptions);
     if (plan.length === 0) throw new Error("no_eligible_exercises");
   } else if (choice.mode === "custom") {
@@ -800,7 +845,9 @@ async function generateAndPersistSession(
     // excluded/duplicate) is simply never read.
     restByKey = choice.customExerciseRests;
   } else {
-    const templated = await resolveTemplatedPlan(memberId, profile, history, activeBlock, equipment, avoidedKeys, lastDurationFeedback, bodyweightHistory, track);
+    const templated = harder
+      ? null
+      : await resolveTemplatedPlan(memberId, profile, history, activeBlock, equipment, avoidedKeys, lastDurationFeedback, bodyweightHistory, track);
     plan =
       templated?.plan ??
       generateWorkout({
@@ -813,6 +860,7 @@ async function generateAndPersistSession(
         avoidedKeys,
         lastDurationFeedback,
         bodyweightHistory,
+        preferHarder: harder,
       });
     templateId = templated?.templateId ?? null;
   }
@@ -828,6 +876,7 @@ async function generateAndPersistSession(
     .insert({
       member_id: memberId,
       ...sessionTargetColumns(target),
+      harder: equipment.harder === true,
       status: "generated",
       template_id: templateId,
       decline_alert_exercise_key: declineAlertExerciseKey,
@@ -951,6 +1000,7 @@ async function generateCircuitSession(
     .insert({
       member_id: memberId,
       ...sessionTargetColumns(target),
+      harder: equipment.harder === true,
       status: "generated",
       format: choice.mode === "custom-amrap" ? "amrap" : "rounds_for_time",
       // Both circuit formats require a time cap now — RFT's is a real
@@ -1060,6 +1110,7 @@ async function generateHiitSession(
     .insert({
       member_id: memberId,
       ...sessionTargetColumns(target),
+      harder: equipment.harder === true,
       status: "generated",
       format: "hiit",
       work_seconds: choice.workSeconds,

@@ -20,6 +20,7 @@ function profile(overrides: Partial<CoachProfile> = {}): CoachProfile {
     food_preferences: null,
     nutrition_tracking_mode: "calorie_counting",
     home_equipment: null,
+    unlocked_exercise_categories: [],
     ...overrides,
   };
 }

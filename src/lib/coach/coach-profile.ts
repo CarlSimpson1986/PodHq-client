@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { EXERCISE_CATALOG, isBodyweightExercise } from "@/lib/coach/exercise-catalog";
+import { EXERCISE_CATALOG, isBodyweightExercise, type HarderCategory } from "@/lib/coach/exercise-catalog";
 import type { BodyweightHistoryEntry } from "@/lib/coach/bodyweight-progression";
 import type { Goal, ExperienceLevel, FoodPreference, NutritionTrackingMode, DailyActivityLevel, HomeKitType } from "@/lib/coach/types";
 
@@ -34,6 +34,9 @@ export interface CoachProfile {
   // Kit the member has away from the pod (2026-12-13, 0118). Null = never
   // asked; [] = bodyweight only. See getEquipmentExcludedKeys' strict mode.
   home_equipment: HomeKitType[] | null;
+  // Harder-exercise categories the member ticked (2026-12-13, 0119) — see
+  // HARDER_CATEGORIES in exercise-catalog.ts. Empty for most members.
+  unlocked_exercise_categories: HarderCategory[];
 }
 
 // Same session-verified-first, admin-client-second pattern as every other

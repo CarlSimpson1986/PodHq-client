@@ -47,7 +47,7 @@ export async function POST(request: Request) {
 
   try {
     const equipment = [...new Set(parsed.data.equipment)];
-    const { detail, resumed } = await startElsewhereSession(member.id, member.name, equipment);
+    const { detail, resumed } = await startElsewhereSession(member.id, member.name, equipment, parsed.data.harder === true);
     return NextResponse.json({ status: "ok", sessionId: detail.sessionId, resumed });
   } catch (error) {
     const message = (error as Error).message;
