@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSessionClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { findAuthUserIdByEmail } from "@/lib/auth/find-auth-user";
 import { signupSchema } from "@/lib/validation/auth";
 import { logAuthEvent } from "@/lib/audit";
 import { checkAuthActionRateLimit } from "@/lib/auth/lockout";
@@ -56,18 +57,17 @@ export async function POST(request: NextRequest) {
   // own anti-enumeration behaviour silently no-ops for an email that
   // already exists anywhere in this shared project (e.g. a podHq staff
   // login) and sends no email at all, leaving no path to ever link that
-  // account. Same listUsers()+find() lookup as the admin-mediated fallback
-  // scripts (reset-pilot-password.mjs, link-existing-account-as-member.mjs)
-  // used before this flow existed. The response below stays byte-identical
-  // either way — only the real server-side action differs.
-  const { data: usersPage, error: listError } = await admin.auth.admin.listUsers({ perPage: 1000 });
-  if (listError) {
-    console.error("[signup] failed to list users", { error: listError.message });
+  // account. Exact lookup by email (0116) — the old listUsers({ perPage:
+  // 1000 }) + find() only ever saw the first 1000 users in the project. The
+  // response below stays byte-identical either way — only the real
+  // server-side action differs.
+  const lookup = await findAuthUserIdByEmail(email);
+  if (lookup.status === "error") {
+    console.error("[signup] failed to look up existing user", { error: lookup.message });
     return NextResponse.json({ status: "error", message: "Something went wrong. Try again." }, { status: 500 });
   }
-  const existingUser = usersPage.users.find((u) => u.email === email);
 
-  if (existingUser) {
+  if (lookup.status === "found") {
     // Verify the requester actually controls this inbox via a real
     // magic-link email — signInWithOtp sends one even for an existing user
     // (unlike signUp's silent path), so clicking it proves ownership before
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
     } else {
       await logAuthEvent({
         email,
-        userId: existingUser.id,
+        userId: lookup.userId,
         eventType: "signup",
         ipAddress: ip,
         detail: "link_existing_requested",

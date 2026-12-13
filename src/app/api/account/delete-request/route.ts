@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { findAuthUserIdByEmail } from "@/lib/auth/find-auth-user";
 import { deleteAccountRequestSchema } from "@/lib/validation/account";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getRequestIp } from "@/lib/request-ip";
@@ -30,15 +31,14 @@ export async function GET(request: NextRequest) {
   const { email } = parsed.data;
   const admin = createAdminClient();
 
-  // Same listUsers()+find() lookup as signup's own collision check --
-  // there's no direct "get auth user by email" call in the Admin API.
-  const { data: usersPage } = await admin.auth.admin.listUsers({ perPage: 1000 });
-  const matchedUser = usersPage?.users.find((u) => u.email === email);
+  // Same exact lookup as signup's collision check (0116). A failed lookup
+  // still forwards the request, just without the member's name and gym.
+  const lookup = await findAuthUserIdByEmail(email);
 
   let memberName: string | null = null;
   let gym: string | null = null;
-  if (matchedUser) {
-    const { data: member } = await admin.from("members").select("name, gym").eq("auth_user_id", matchedUser.id).maybeSingle();
+  if (lookup.status === "found") {
+    const { data: member } = await admin.from("members").select("name, gym").eq("auth_user_id", lookup.userId).maybeSingle();
     if (member) {
       memberName = member.name as string;
       gym = member.gym as string;
