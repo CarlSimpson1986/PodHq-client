@@ -16,6 +16,8 @@ import {
   type MuscleGroup,
 } from "@/lib/coach/exercise-catalog";
 import { getWarmupItems, COOLDOWN_ITEMS } from "@/lib/coach/warmup-cooldown";
+import { getExerciseMuscles } from "@/lib/coach/exercise-muscles";
+import { ExerciseMuscleDiagram } from "@/components/exercise-muscle-diagram";
 import { useExerciseVideoOverrides } from "@/lib/hooks/use-exercise-video-overrides";
 import { ArrowLeftIcon } from "@/components/icons";
 import { ExerciseVideo, ExerciseYoutubeEmbed, PreloadExerciseVideo } from "@/components/exercise-video";
@@ -2803,6 +2805,7 @@ export function WorkoutView({
   const safetyTip = getSafetyTip(exercise.key);
   const ownVideoUrl = exerciseVideoOverrides[exercise.key];
   const youtubeVideoId = getYoutubeVideoId(exercise.key);
+  const exerciseMuscles = getExerciseMuscles(exercise.key);
   const youtubeTiming = getYoutubeEmbedTiming(exercise.key);
   const youtubeEmbedParams = new URLSearchParams({ rel: "0" });
   if (youtubeTiming.start !== undefined) youtubeEmbedParams.set("start", String(youtubeTiming.start));
@@ -2833,6 +2836,10 @@ export function WorkoutView({
           src={`https://www.youtube-nocookie.com/embed/${youtubeVideoId}?${youtubeEmbedParams.toString()}`}
           title={`${exercise.name} technique demonstration`}
         />
+      ) : exerciseMuscles ? (
+        // No video or photo exists for this one (EXERCISE_MUSCLES only lists
+        // those), so skip the photo attempt and show the body diagram.
+        <ExerciseMuscleDiagram name={exercise.name} muscles={exerciseMuscles} />
       ) : imageMissing ? (
         // A handful of exercises added 2026-08-27 for the A/B/C rotation
         // don't have real position photos sourced yet (see
