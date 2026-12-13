@@ -72,4 +72,6 @@ Signup's existing-account check and `/api/account/delete-request` used `listUser
 
 **Calisthenics:** 48 exercises in ladders (`calisthenics-catalog.ts`) + Dumbbell Floor Press/Bent-Over Row (`new-exercises.ts`), all tips approved by Carl. Bodyweight double progression (`bodyweight-progression.ts`): reps 8-15 (5-10 strength), holds 20-60s; level-up/step-down suggestions; entry rung by experience. Bodyweight sets log reps only, holds log seconds; history shows "8, 8, 8 reps". Service worker skipped in dev (stale chunks).
 
+**Photos (same day):** 22 of the 50 got public-domain start/end photos from yuhonas/free-exercise-db (`public/exercises/<key>/`, only same-movement matches; mapping in commit message). The other 28 show "No photo yet" until a video, YouTube ID or photo is added.
+
 **Verified** locally (webpack dev server; Turbopack failed on low memory): both onboarding Back paths + essentials submit, dumbbell/bench/no-bench/bodyweight home sessions, swap, logging, focus day, separate rotations. vitest 291. **Not yet:** a booked pod workout clicked through; Today's Mission doesn't count home sessions; no saved workouts; trial messages (step 3), PAYG add-on (step 4).
