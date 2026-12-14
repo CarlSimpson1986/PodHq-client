@@ -41,3 +41,10 @@ export function isOpeningSoon(gym: string): boolean {
 export function isBookingBlockedForMember(gym: string, member: { early_access: boolean }): boolean {
   return isOpeningSoon(gym) && !member.early_access;
 }
+
+// Pod Coach trial gate (Carl, 2026-12-14): same rule as booking. The trial
+// is a one-off, so a member at a gym that hasn't opened isn't offered it
+// until they can train there; early-access members can start it.
+export function isTrialBlockedForMember(gym: string, member: { early_access: boolean }): boolean {
+  return isBookingBlockedForMember(gym, member);
+}

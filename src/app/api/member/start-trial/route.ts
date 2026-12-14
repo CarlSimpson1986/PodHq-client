@@ -3,6 +3,7 @@ import { createSessionClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getMemberByAuthUserId } from "@/lib/data/member";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { isTrialBlockedForMember } from "@/lib/gym";
 
 // "Tap Start my free trial" — stamps trial_activated_at only. The trial
 // clock itself (trial_started_at/trial_expires_at) doesn't start until
@@ -26,6 +27,14 @@ export async function POST() {
   const member = await getMemberByAuthUserId(user.id);
   if (!member) {
     return NextResponse.json({ status: "error", message: "No member profile found." }, { status: 403 });
+  }
+
+  // The banner is hidden at a gym that hasn't opened; refuse here too.
+  if (isTrialBlockedForMember(member.gym, member)) {
+    return NextResponse.json(
+      { status: "error", message: "Your free trial will be available once your gym opens." },
+      { status: 403 }
+    );
   }
 
   // Idempotent — a member re-tapping the banner (or a retried request)

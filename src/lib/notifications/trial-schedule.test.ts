@@ -30,7 +30,24 @@ describe("dueTrialMessage", () => {
     expect(dueTrialMessage(pending, at(7))).toBeNull();
   });
 
-  it("sends nothing to a member who never started a trial", () => {
+  it("sends nothing to a never-started member without a signup date", () => {
     expect(dueTrialMessage({ trial_activated_at: null, trial_started_at: null, trial_expires_at: null }, at(1))).toBeNull();
+  });
+
+  it("invites a member who signed up but never tapped Start, then reminds once", () => {
+    const signedUp = { trial_activated_at: null, trial_started_at: null, trial_expires_at: null, created_at: start.toISOString() };
+    expect(dueTrialMessage(signedUp, at(0.5))).toBeNull();
+    expect(dueTrialMessage(signedUp, at(1))).toBe("trial_invite");
+    expect(dueTrialMessage(signedUp, at(2.9))).toBe("trial_invite");
+    expect(dueTrialMessage(signedUp, at(4))).toBeNull();
+    expect(dueTrialMessage(signedUp, at(5))).toBe("trial_invite_reminder");
+    expect(dueTrialMessage(signedUp, at(9.9))).toBe("trial_invite_reminder");
+    expect(dueTrialMessage(signedUp, at(10))).toBeNull();
+  });
+
+  it("stops inviting once the member taps Start", () => {
+    const tapped = { trial_activated_at: at(0.5).toISOString(), trial_started_at: null, trial_expires_at: null, created_at: start.toISOString() };
+    expect(dueTrialMessage(tapped, at(1))).toBeNull();
+    expect(dueTrialMessage(tapped, at(1.5))).toBe("trial_setup_nudge");
   });
 });

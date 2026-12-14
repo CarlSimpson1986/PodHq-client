@@ -17,6 +17,8 @@ export type NotificationEventType =
   | "account_deletion_requested"
   | "staff_unlock_failed"
   | "opening_soon_welcome"
+  | "trial_invite"
+  | "trial_invite_reminder"
   | "trial_setup_nudge"
   | "trial_welcome"
   | "trial_day4"

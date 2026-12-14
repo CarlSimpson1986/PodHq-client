@@ -5,6 +5,8 @@ export interface MemberContact {
   email: string;
   name: string;
   gym: string;
+  // False until the member has clicked their signup confirmation link.
+  emailConfirmed: boolean;
 }
 
 /**
@@ -42,5 +44,10 @@ export async function resolveMemberContact(memberId: number): Promise<MemberCont
     return null;
   }
 
-  return { email: authUser.user.email, name: member.name, gym: member.gym };
+  return {
+    email: authUser.user.email,
+    name: member.name,
+    gym: member.gym,
+    emailConfirmed: Boolean(authUser.user.email_confirmed_at),
+  };
 }

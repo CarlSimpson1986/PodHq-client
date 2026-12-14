@@ -8,7 +8,8 @@ const PAGE_SIZE = 1000;
 
 /**
  * Vercel Cron, daily (2026-12-13). Sends each Pod Coach trial member the
- * message due for them today (see trial-schedule.ts): a setup nudge, day-4
+ * message due for them today (see trial-schedule.ts): an invite and one
+ * reminder for signups who never tapped Start (2026-12-14), a setup nudge, day-4
  * check-in, "2 days left" and "trial ended" (with the 20% first-month
  * offer for consenting members). The welcome is sent when the trial
  * starts (coach-profile route); this only catches a failed send. Members
@@ -31,13 +32,22 @@ export async function GET(request: NextRequest) {
   // 7 days after Start) or anything up to 2 days past expiry.
   const activatedCutoff = new Date(now.getTime() - 8 * DAY).toISOString();
   const expiredCutoff = new Date(now.getTime() - 3 * DAY).toISOString();
+  // Invites run up to 10 days after signup.
+  const signupCutoff = new Date(now.getTime() - 11 * DAY).toISOString();
 
-  const members: { id: number; trial_activated_at: string | null; trial_started_at: string | null; trial_expires_at: string | null; marketing_consent_at: string | null }[] = [];
+  const members: {
+    id: number;
+    created_at: string;
+    trial_activated_at: string | null;
+    trial_started_at: string | null;
+    trial_expires_at: string | null;
+    marketing_consent_at: string | null;
+  }[] = [];
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data: page, error } = await admin
       .from("members")
-      .select("id, trial_activated_at, trial_started_at, trial_expires_at, marketing_consent_at")
-      .or(`trial_activated_at.gte.${activatedCutoff},trial_expires_at.gte.${expiredCutoff}`)
+      .select("id, created_at, trial_activated_at, trial_started_at, trial_expires_at, marketing_consent_at")
+      .or(`created_at.gte.${signupCutoff},trial_activated_at.gte.${activatedCutoff},trial_expires_at.gte.${expiredCutoff}`)
       .order("id")
       .range(from, from + PAGE_SIZE - 1);
     if (error) {

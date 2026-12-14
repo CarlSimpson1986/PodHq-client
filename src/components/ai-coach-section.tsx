@@ -12,10 +12,10 @@ import { DumbbellIcon } from "@/components/icons";
 // since they're conversion moments that belong where PAYG members
 // already are, not behind a tab they may not know to check. See
 // ROADMAP.md's "Hove AI Coach trial beta" entry.
-export function AICoachSection({ state }: { state: CoachHomeState }) {
+export function AICoachSection({ state, offerTrial }: { state: CoachHomeState; offerTrial: boolean }) {
   switch (state.kind) {
     case "no_trial":
-      return <TrialBanner />;
+      return offerTrial ? <TrialBanner /> : null;
 
     case "trial_pending":
       return (

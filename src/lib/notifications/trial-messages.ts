@@ -4,8 +4,11 @@ import { notifyFireAndForget, appUrl } from "@/lib/notifications/core";
 import { resolveMemberContact } from "@/lib/notifications/resolve-member-contact";
 import { sendPush } from "@/lib/push/send";
 import { getTrialOffer } from "@/lib/coach/trial-offer";
+import { isOpeningSoon } from "@/lib/gym";
 import type { TrialMessageKind } from "@/lib/notifications/trial-schedule";
 import {
+  trialInviteEmail,
+  trialInviteReminderEmail,
   trialSetupNudgeEmail,
   trialWelcomeEmail,
   trialDay4Email,
@@ -37,6 +40,12 @@ export async function sendTrialMessage(member: TrialMember, kind: TrialMessageKi
 
     const contact = await resolveMemberContact(member.id);
     if (!contact) return false;
+    // Invites go only to an address the member has proved is theirs, and
+    // not at a gym that hasn't opened (Carl, 2026-12-14): the 10 days
+    // would run out before they could train there.
+    if ((kind === "trial_invite" || kind === "trial_invite_reminder") && (!contact.emailConfirmed || isOpeningSoon(contact.gym))) {
+      return false;
+    }
 
     const base = appUrl();
     const trialEndsAt = member.trial_expires_at ?? new Date().toISOString();
@@ -44,6 +53,14 @@ export async function sendTrialMessage(member: TrialMember, kind: TrialMessageKi
     let push: { title: string; body: string; url: string };
 
     switch (kind) {
+      case "trial_invite":
+        email = trialInviteEmail({ memberName: contact.name, appUrl: base });
+        push = { title: "Your free Pod Coach trial is waiting", body: "10 days of workouts planned around you. Tap to start.", url: "/" };
+        break;
+      case "trial_invite_reminder":
+        email = trialInviteReminderEmail({ memberName: contact.name, appUrl: base });
+        push = { title: "Still want your free Pod Coach trial?", body: "A few quick questions and your 10 days start.", url: "/" };
+        break;
       case "trial_setup_nudge":
         email = trialSetupNudgeEmail({ memberName: contact.name, setupUrl: `${base}/coach-onboarding` });
         push = { title: "Your Pod Coach trial is waiting", body: "Finish setting up in about two minutes. Your 10 days start then.", url: "/coach-onboarding" };

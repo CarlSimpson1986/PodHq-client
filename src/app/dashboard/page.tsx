@@ -20,6 +20,7 @@ import { MemberBottomNav } from "@/components/member-bottom-nav";
 import { WeekCalendarStrip } from "@/components/week-calendar-strip";
 import { RecoveryStatusCard } from "@/components/recovery-status-card";
 import { TrialBanner } from "@/components/trial-banner";
+import { isTrialBlockedForMember } from "@/lib/gym";
 import { DumbbellIcon, AppleIcon } from "@/components/icons";
 import { CommunityCard } from "@/components/community-card";
 import { getCommunitySummary, type CommunitySummary } from "@/lib/community";
@@ -150,7 +151,7 @@ export default async function DashboardPage() {
 
       <div className="flex-1 space-y-5 px-6 pb-10 pt-6">
         <div className="mx-auto w-full max-w-md space-y-5">
-          {state.kind === "no_trial" && <TrialBanner />}
+          {state.kind === "no_trial" && !isTrialBlockedForMember(member.gym, member) && <TrialBanner />}
 
           {state.kind === "trial_pending" && (
             <div className="card-light p-5">

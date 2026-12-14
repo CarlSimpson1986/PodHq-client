@@ -362,6 +362,35 @@ function firstNameOf(name: string): string {
   return escapeHtml(name.trim().split(/\s+/)[0] || "there");
 }
 
+export function trialInviteEmail(input: { memberName: string; appUrl: string }): EmailContent {
+  return {
+    subject: "Your free 10-day Pod Coach trial is waiting",
+    html: emailShell(`
+      <p>Hi ${firstNameOf(input.memberName)},</p>
+      <p>Your My Fit Pod account comes with a free 10-day Pod Coach trial. Pod Coach:</p>
+      <ul>
+        <li><strong>Builds your plan:</strong> your exercises, sets and weights for every session.</li>
+        <li><strong>Adjusts as you go:</strong> it uses how hard each set felt to set next time's weights.</li>
+        <li><strong>Answers your questions:</strong> ask the coach about your plan, technique or food.</li>
+      </ul>
+      <p>It works for workouts at home or anywhere else, not just in the pod. Tap <strong>10 Day Premium Trial</strong> on the app's home screen. Your 10 days start once you've answered a few quick questions.</p>
+      ${ctaButton(input.appUrl, "Start my free trial")}
+    `),
+  };
+}
+
+export function trialInviteReminderEmail(input: { memberName: string; appUrl: string }): EmailContent {
+  return {
+    subject: "Still want your free Pod Coach trial?",
+    html: emailShell(`
+      <p>Hi ${firstNameOf(input.memberName)},</p>
+      <p>Your free 10-day Pod Coach trial is still here. Answer a few quick questions and Pod Coach builds a plan around you, with your exercises, sets and weights for every workout, in the pod or at home.</p>
+      <p>Tap <strong>10 Day Premium Trial</strong> on the app's home screen to start.</p>
+      ${ctaButton(input.appUrl, "Start my free trial")}
+    `),
+  };
+}
+
 export function trialSetupNudgeEmail(input: { memberName: string; setupUrl: string }): EmailContent {
   return {
     subject: "Your Pod Coach trial is waiting",

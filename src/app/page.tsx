@@ -16,6 +16,7 @@ import { firstName } from "@/lib/names";
 import { UpcomingSessionCard } from "@/components/upcoming-session-card";
 import { OnboardingTour } from "@/components/onboarding-tour";
 import { AICoachSection } from "@/components/ai-coach-section";
+import { isTrialBlockedForMember } from "@/lib/gym";
 import { TodaysMissionCard } from "@/components/todays-mission-card";
 import { MemberHabitCard } from "@/components/member-habit-card";
 import { getCoachHomeState } from "@/lib/coach/trial-state";
@@ -88,7 +89,7 @@ export default async function HomePage() {
 
       <div className="flex-1 space-y-4 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md space-y-4">
-          <AICoachSection state={coachState} />
+          <AICoachSection state={coachState} offerTrial={!isTrialBlockedForMember(member.gym, member)} />
 
           {showTodaysMission && (
             <MemberHabitCard habit={currentHabit} streakWeeks={habitStreak} followThrough={followThrough} />
