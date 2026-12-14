@@ -7,14 +7,23 @@ import type { CommunitySummary } from "@/lib/community";
 export function CommunityCard({ id, summary }: { id: string; summary: CommunitySummary }) {
   const lines: string[] = [];
   if (summary.joinedChallenge) {
-    lines.push(`${summary.joinedChallenge.title}: ${summary.joinedChallenge.progress} of ${summary.joinedChallenge.target} sessions`);
-  } else if (summary.activeChallenges > 0) {
-    lines.push(`${summary.activeChallenges} challenge${summary.activeChallenges === 1 ? "" : "s"} running. Join in.`);
+    const { title, progress, target } = summary.joinedChallenge;
+    lines.push(
+      progress >= target
+        ? `${title}: all ${target} done. Challenge smashed.`
+        : `${title}: ${progress} down, ${target - progress} to go. Don't stop now.`
+    );
+  } else if (summary.activeChallenges === 1) {
+    lines.push("A challenge is live. Are you in?");
+  } else if (summary.activeChallenges > 1) {
+    lines.push(`${summary.activeChallenges} challenges are live. Pick your fight.`);
   } else {
-    lines.push("Challenges and leaderboards, every gym.");
+    lines.push("See who's putting the work in, across every pod.");
   }
-  if (summary.sessionsRank !== null) {
-    lines.push(`You're #${summary.sessionsRank} on sessions this month`);
+  if (summary.sessionsRank === 1) {
+    lines.push("You're #1 this month. Everyone's chasing you.");
+  } else if (summary.sessionsRank !== null) {
+    lines.push(`You're #${summary.sessionsRank} this month. #${summary.sessionsRank - 1} is within reach.`);
   }
 
   return (
