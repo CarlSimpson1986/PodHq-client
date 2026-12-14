@@ -154,7 +154,9 @@ export function CoachOnboardingForm({ mode, onBack }: { mode: OnboardingMode; on
         setError(body.message ?? "Something went wrong.");
         return;
       }
-      router.push("/dashboard");
+      // Step-by-step "how to get going" page first (2026-12-14), then the
+      // Dashboard, where Pod Coach's welcome and tour are waiting.
+      router.push("/getting-started");
       router.refresh();
     } catch {
       setError("Something went wrong. Try again.");

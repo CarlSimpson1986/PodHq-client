@@ -62,6 +62,28 @@ export default async function TrainingPage() {
   ]);
   const checkInState = getCheckInDueState(coachProfile, lastCheckIn, new Date());
 
+  // With no booking, the workout preview moves up under "Next session"
+  // (2026-12-14) so a new member sees what's waiting for them if they book.
+  const workoutsSection = blockPreview && (
+            <section>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Your workouts</p>
+              {blockPreview.templates.length === 0 ? (
+                <div className="card-light p-5">
+                  <p className="text-sm text-card-light-muted">
+                    Not enough exercises available to build a preview right now — this will fill in once you book a session.
+                  </p>
+                </div>
+              ) : (
+                <BlockWorkoutPreview
+                  templates={blockPreview.templates}
+                  repsTarget={blockPreview.repsTarget}
+                  nextLetter={blockPreview.nextLetter}
+                  blockType={blockPreview.blockType}
+                />
+              )}
+            </section>
+  );
+
   return (
     <main className="flex min-h-full flex-1 flex-col pb-20">
       <PageHero title="Training" subtitle="Your progress" />
@@ -76,8 +98,8 @@ export default async function TrainingPage() {
               </Link>
             ) : (
               <Link href="/book" prefetch={false} className="card-light block p-5">
-                <p className="text-sm font-semibold">No session booked</p>
-                <p className="mt-1 text-sm text-card-light-muted">Book a session to get your next personalised workout.</p>
+                <p className="text-sm font-semibold">No session booked yet</p>
+                <p className="mt-1 text-sm text-card-light-muted">Book a session and the workout below will be waiting for you →</p>
               </Link>
             )}
             <Link href="/workout/start" prefetch={false} className="card-light mt-3 block p-5">
@@ -85,6 +107,8 @@ export default async function TrainingPage() {
               <p className="mt-1 text-sm text-card-light-muted">Start a home or outdoor workout →</p>
             </Link>
           </section>
+
+          {!upcomingBooking && workoutsSection}
 
           <section>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Last session</p>
@@ -107,25 +131,7 @@ export default async function TrainingPage() {
             </div>
           </section>
 
-          {blockPreview && (
-            <section>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Your workouts</p>
-              {blockPreview.templates.length === 0 ? (
-                <div className="card-light p-5">
-                  <p className="text-sm text-card-light-muted">
-                    Not enough exercises available to build a preview right now — this will fill in once you book a session.
-                  </p>
-                </div>
-              ) : (
-                <BlockWorkoutPreview
-                  templates={blockPreview.templates}
-                  repsTarget={blockPreview.repsTarget}
-                  nextLetter={blockPreview.nextLetter}
-                  blockType={blockPreview.blockType}
-                />
-              )}
-            </section>
-          )}
+          {upcomingBooking && workoutsSection}
 
           <section id="tour-coach-training-consistency">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Consistency</p>
