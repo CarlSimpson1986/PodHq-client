@@ -14,9 +14,9 @@ deploy. Started as an Aylesbury Berryfields-only pilot (decided
 dropdown — see the archive below for the pilot-era stage detail.
 
 **Older history has been split into numbered archive files** —
-`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-81.md`, covering the pilot
+`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-82.md`, covering the pilot
 mechanism proof (2026-08-05) through PDK auto-link (2026-09-23) plus the
-Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04), lead nurture (2026-10-04) and the Apple resubmission round (2026-10-13) and the locked-out test member fix (2026-10-16) and the Apple guest-browsing fix (2026-11-12) and the Hove booking-length access fix (2026-10-13) —
+Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04), lead nurture (2026-10-04) and the Apple resubmission round (2026-10-13) and the locked-out test member fix (2026-10-16) and the Apple guest-browsing fix (2026-11-12) and the Hove booking-length access fix (2026-10-13) and the Gift Voucher revert (2026-11-14) and the iPhone status-bar icon (2026-12-07) —
 all split out to keep this file within Claude Code's ~15,000-character
 `@`-import limit. Archives aren't always the strictly oldest material —
 the split point is "what's finished and stable" as much as "what's
@@ -25,7 +25,7 @@ Reference-only, not auto-loaded by CLAUDE.md; check them for full build
 history, or `git log` on this file for exact split points. Active
 content here starts at "Planned (not built): Wellhub" (2026-09-25). If
 this file grows too large again, split it the same way: move the most
-clearly finished section into `ROADMAP-ARCHIVE-82.md`, update this
+clearly finished section into `ROADMAP-ARCHIVE-83.md`, update this
 paragraph.
 
 ## Planned (not built): Wellhub check-in enforcement, Facebook ads sync — 2026-09-25
@@ -35,14 +35,6 @@ paragraph.
 **Facebook ads — parked.** Replace campaign CSV downloads with Meta's Marketing API (free). Franchisees run their own ad accounts, so the agreed design is a "Connect Facebook" button on podHQ `/setup` (Facebook Login for Business, non-expiring token), not pasted keys. Needs Meta business verification + App Review on Carl's side first.
 
 **Also this session (podHQ, see its `ROADMAP_HISTORY.md` #68):** Kisi + PDK door entries cached monthly into `door_entries` (backfilled to each site's install date, Aylesbury Jan 2023), `/door-traffic` page, and an anon-callable `delete_member_cascade` locked down (`0104`). Step 2 there is turning door entries into `attendance` rows to replace GymFlow's CSV for door-connected gyms.
-
-## Revert + signed-out Gift Voucher — 2026-11-14
-
-`e93c17b` (code-review fixes) reverted by `1c23409` while the App Store review account failed to sign in — it still failed with the revert live, so the code wasn't the cause (App Store Connect password didn't match; Carl reset it via `reset-appstore-review-password.mjs` + a manual `password_reset_completed` row, then signed in). Re-apply `e93c17b` after Apple's review, on Carl's go-ahead. Apple's 12 Nov 5.1.1(v) screenshot showed the signed-in Shop with three products, so `/gift-voucher` is now public too (exact path in `PUBLIC_PATHS`; `/gift-voucher/success` and `/api/checkout-voucher` stay gated): the guest Shop lists all three, and `BuyVoucherForm guest` keeps the amount picker but swaps "Go to Checkout" for "Sign in to buy". Verified on local dev: signed-out fetches (shop/gift-voucher 200, success → /login), guest voucher page renders with Sign in to buy → /login, member voucher page still has Go to Checkout and the picker works (£100 → 10 credits). tsc/eslint clean. Premium tab checked: personal coaching, no price list — account-based, left gated.
-
-## iPhone: Pod Assist / Pod Coach icon under the status bar — 2026-12-07
-
-iOS WebView runs under the status bar, so the top-right bubbles sat on the clock. Web-only fix: `viewport-fit=cover` + bubbles at `top-[calc(env(safe-area-inset-top)+1rem)]`. **Regression fixed 2026-12-10:** on Android, Capacitor 8 `SystemBars` sees `cover` and stops padding the WebView, so the bottom nav went under Samsung's nav buttons. `layout.tsx` now uses `generateViewport()` and omits `cover` for Android user agents (verified locally: Android UA gets no `cover`, iPhone UA does). **Not verified:** on a real Samsung or iPhone. Same day: every PageHero corner icon that linked to `/profile` (12 pages) is now a Home icon linking to `/`.
 
 ## Early access at an opening-soon gym — 2026-12-08
 
@@ -83,3 +75,7 @@ Signup's existing-account check and `/api/account/delete-request` used `listUser
 **2026-12-13 (later) — trial messages + first-month offer (step 3).** Daily cron `/api/notifications/trial-messages` (10:00 UTC, CRON_SECRET, in proxy.ts public list) sends email + push per `trial-schedule.ts` windows: setup nudge (1-7 days after Start, unfinished), day 4 check-in, 2 days left, trial ended (up to 2 days after). Welcome sent inline when the trial starts (coach-profile route); cron retries within a day. Dedup by `notification_log` (event_type per member); members with an active membership skipped. Offer (`trial-offer.ts`): 20% off the first payment only, automatic within 7 days of the trial ending, never had a membership; Stripe coupon `pod-coach-trial-20-first-month` (duration once) created on each gym's Stripe account on first use; a promo code replaces it. The offer line in the ended email/push goes only to `marketing_consent_at` members (Carl); /buy-membership shows the banner to every eligible member. Revenue uses `invoice.amount_paid`, so discounted months record correctly. Day 13 = Carl's Brevo automation on TRIAL_STATUS/TRIAL_ENDS (consented contacts). Verified: tests (schedule, offer window), email previews, banner (forced locally), cron 401. Trial-ended email received live 12-13 (member 149). Refresh Vercel's Cron Jobs page after a deploy before pressing Run. Not verified: welcome, setup nudge, day 4, 2 days left live; a checkout with the coupon.
 
 **2026-12-14 — trial invites + no trial before a gym opens.** Signups who never tap Start get a "trial is waiting" email + push 1-3 days after signup, one reminder days 5-10 (confirmed emails, not opening-soon gyms). Opening-soon gyms hide the trial banner; `/api/member/start-trial` refuses unless early access. Verified live on member 149: banner hidden/shown, invite + reminder received, none at Croydon, Start works at Hove. Idea: Croydon launch-day trial email. Home Community card copy punched up. New `/getting-started` after setup (steps, first workout, home/chat); Training shows workouts higher when unbooked. Local check; redirect not clicked.
+
+## Wearables: step counts, watch picker, Google Health API — 2026-12-15
+
+Carl's Health page showed ~7k steps against his Fitbit's ~20k. Causes found in order: (1) the plugin's 'day' bucket is 24h from the start time, so stored days mixed two days (now local midnight, local date keys); (2) Google Health had every Health Connect permission off, so only the phone's own count reached Health Connect; (3) Health Connect's total follows its priority list, which Carl's phone wouldn't reorder, so sync now uses the biggest single app per day, overlapping records counted once (it briefly showed 23,080 vs 20,566 before that). Health page: "What do you wear?" picker with brand steps (`wearable-setup-steps.ts`, from help pages, untested on real watches), Android sharing check + "Steps look low?" button, "Where your steps come from" per-app box, Refresh re-pulls 14 days. Fitbit/Pixel Watch now connect through the Google Health API: the in-app OAuth never worked (sign-in opens in Chrome without the app session or state cookie), so state is HMAC-signed with the member id (`oauth-state.ts`, tested) and the callback is public. Google Health scopes are restricted: unverified = warning + 100-user cap (or test users only in Testing). Not verified: Carl connecting via the API (12-16), any brand flow on a real device. Also fixed: "Intermediate" cut off on /coach/profile. Rewards WIP still uncommitted.
