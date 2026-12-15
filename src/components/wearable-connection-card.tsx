@@ -184,19 +184,25 @@ export function WearableConnectionCard({
     setChosenBrand(brand);
     storeBrand(brand);
     if (connected) {
-      // Picked from "Steps look low?" while already connected.
+      // Picked from "Steps look low?" while already connected. A member
+      // connected some other way (old Fitbit sign-in) is moved onto
+      // Health Connect first, since that's what the check reads.
       setSetupStage("closed");
-      void runSharingCheck(brand);
+      if (provider === "health_connect") {
+        void runSharingCheck(brand);
+      } else {
+        void handleConnectHealthConnect(brand);
+      }
       return;
     }
     if (platform && brand.steps[platform].length === 0) {
-      void handleConnectHealthConnect();
+      void handleConnectHealthConnect(brand);
       return;
     }
     setSetupStage("steps");
   }
 
-  async function handleConnectHealthConnect() {
+  async function handleConnectHealthConnect(brand: WearableBrandOption | null = chosenBrand) {
     setError(null);
     setConnecting(true);
     try {
@@ -207,7 +213,7 @@ export function WearableConnectionCard({
       }
       router.refresh();
       setSetupStage("closed");
-      if (chosenBrand) void runSharingCheck(chosenBrand);
+      if (brand) void runSharingCheck(brand);
     } catch {
       setError("Something went wrong. Try again.");
     } finally {
@@ -330,7 +336,7 @@ export function WearableConnectionCard({
               </ol>
               <p className="mt-3 text-sm text-card-light-muted">{PRIORITY_STEP[platform]}</p>
               <p className="mt-2 text-xs text-card-light-muted">Menu names can differ slightly between app versions.</p>
-              <button type="button" onClick={handleConnectHealthConnect} disabled={connecting} className={`${buttonClass} mt-4`}>
+              <button type="button" onClick={() => handleConnectHealthConnect()} disabled={connecting} className={`${buttonClass} mt-4`}>
                 {connecting ? "Connecting..." : `Done, connect ${storeName(platform)}`}
               </button>
               <button type="button" onClick={() => setSetupStage("pick")} disabled={connecting} className={`${secondaryButtonClass} mt-2`}>
@@ -347,15 +353,14 @@ export function WearableConnectionCard({
           </p>
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           {renderSharingCheck()}
-          {platform === "android" && (provider === "health_connect") && (
-            setupStage === "pick" ? (
+          {platform === "android" &&
+            (setupStage === "pick" ? (
               renderPicker()
             ) : (
-              <button type="button" onClick={() => setSetupStage("pick")} className="mt-3 text-sm text-card-light-muted underline">
-                Steps look low? Check your watch is sharing
+              <button type="button" onClick={() => setSetupStage("pick")} className={`${secondaryButtonClass} mt-4`}>
+                Steps look low? Check your watch
               </button>
-            )
-          )}
+            ))}
           <button type="button" onClick={handleRefresh} disabled={refreshing} className={`${buttonClass} mt-4`}>
             {refreshing ? "Refreshing..." : "Refresh"}
           </button>
