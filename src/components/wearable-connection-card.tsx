@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
+  INITIAL_BACKFILL_DAYS,
   connectHealthConnect,
   getRecentStepSourceIds,
   isOnDeviceHealthSupported,
@@ -161,7 +162,7 @@ export function WearableConnectionCard({
     setRefreshing(true);
     try {
       if (provider === "health_connect" || provider === "healthkit") {
-        await syncHealthConnect();
+        await syncHealthConnect(INITIAL_BACKFILL_DAYS);
       } else {
         const res = await fetch("/api/wearables/fitbit/refresh", { method: "POST" });
         const body = await res.json();
@@ -223,7 +224,7 @@ export function WearableConnectionCard({
 
   async function handleCheckAgain(brand: WearableBrandOption) {
     try {
-      await syncHealthConnect();
+      await syncHealthConnect(INITIAL_BACKFILL_DAYS);
       router.refresh();
     } catch {
       // The check below still tells the member where things stand.

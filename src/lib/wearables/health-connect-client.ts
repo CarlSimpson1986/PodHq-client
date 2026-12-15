@@ -34,7 +34,7 @@ const READ_TYPES: HealthDataType[] = ["steps", "sleep", "restingHeartRate", "hea
 // (RECOVERY_MIN_BASELINE_DAYS, currently 5) doesn't need almost a week of
 // app-opens to fill in — most Health Connect providers already hold this
 // much on-device history from before the member ever connected here.
-const INITIAL_BACKFILL_DAYS = 14;
+export const INITIAL_BACKFILL_DAYS = 14;
 
 // Days to re-pull on every subsequent sync (app foreground / Health tab
 // open) — small on purpose. This isn't a background sync (Health Connect
@@ -105,6 +105,43 @@ async function queryDailySamples(
   return reduced;
 }
 
+// Steps per day from the single app that counted the most (2026-12-15).
+// Health Connect's own daily total takes, for any overlapping stretch,
+// whichever app is highest in the member's "Data sources and priority"
+// list. The phone's own counter often sits above the watch app there,
+// and some phones won't let it be reordered, so a 20k watch day came
+// through as the phone's 7k. Summing each source separately and taking
+// the biggest avoids that without double counting (watch + phone would
+// count the same walk twice).
+async function queryDailyStepsBestSource(startDate: string, endDate: string): Promise<Map<string, number>> {
+  const result = await Health.readSamples({ dataType: "steps", startDate, endDate, limit: 100000 });
+  const perDayPerSource = new Map<string, Map<string, number>>();
+  for (const sample of result.samples) {
+    const day = toDateKey(sample.startDate);
+    const source = sample.sourceId ?? sample.sourceName ?? "unknown";
+    const bySource = perDayPerSource.get(day) ?? new Map<string, number>();
+    bySource.set(source, (bySource.get(source) ?? 0) + sample.value);
+    perDayPerSource.set(day, bySource);
+  }
+  const best = new Map<string, number>();
+  for (const [day, bySource] of perDayPerSource) {
+    best.set(day, Math.round(Math.max(...bySource.values())));
+  }
+  return best;
+}
+
+async function queryDailySteps(startDate: string, endDate: string): Promise<Map<string, number>> {
+  const [aggregate, bestSource] = await Promise.all([
+    queryDailyAggregate("steps", "sum", startDate, endDate),
+    queryDailyStepsBestSource(startDate, endDate).catch(() => new Map<string, number>()),
+  ]);
+  const merged = new Map(aggregate);
+  for (const [day, value] of bestSource) {
+    merged.set(day, Math.max(value, merged.get(day) ?? 0));
+  }
+  return merged;
+}
+
 async function readRecentSnapshots(days: number): Promise<DailySnapshot[]> {
   const end = new Date();
   // Start at the phone's local midnight. Fixed 2026-12-15: the plugin's
@@ -116,7 +153,7 @@ async function readRecentSnapshots(days: number): Promise<DailySnapshot[]> {
   const endDate = end.toISOString();
 
   const [steps, sleep, restingHeartRate, hrv] = await Promise.all([
-    queryDailyAggregate("steps", "sum", startDate, endDate),
+    queryDailySteps(startDate, endDate),
     queryDailySamples("sleep", "sum", startDate, endDate),
     queryDailyAggregate("restingHeartRate", "average", startDate, endDate),
     queryDailySamples("heartRateVariability", "average", startDate, endDate),
@@ -212,7 +249,10 @@ export async function openHealthConnectSettings(): Promise<void> {
 // Called opportunistically (Health tab mount, app foreground) — see the
 // module comment on ROUTINE_SYNC_DAYS for why this can't be a background
 // cron the way Fitbit's sync is.
-export async function syncHealthConnect(): Promise<void> {
-  const snapshots = await readRecentSnapshots(ROUTINE_SYNC_DAYS);
+// The Refresh button passes INITIAL_BACKFILL_DAYS so a member can redo
+// two weeks after fixing their watch's sharing; opening the page uses
+// the short routine window.
+export async function syncHealthConnect(days: number = ROUTINE_SYNC_DAYS): Promise<void> {
+  const snapshots = await readRecentSnapshots(days);
   await postSnapshots(snapshots);
 }
