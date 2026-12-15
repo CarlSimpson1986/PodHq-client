@@ -29,6 +29,7 @@ const NOOP_SUBSCRIBE = () => () => {};
 // The watch brand the member picked, kept on this phone only (2026-12-15)
 // so the Health tab can re-check that its app is still sharing steps.
 const BRAND_STORAGE_KEY = "mfp.wearableBrand";
+const FITBIT_CONNECT_PATH = "/api/wearables/fitbit/connect";
 
 // Friendly names for the step sources Health Connect reports.
 const SOURCE_LABELS: Record<string, string> = {
@@ -216,6 +217,13 @@ export function WearableConnectionCard({
   // Brands with nothing to switch on (Apple Watch, phone only) go straight
   // to the permission screen; the rest see their sharing steps first.
   function chooseBrand(brand: WearableBrandOption) {
+    // Fitbit / Pixel Watch connect straight to Google Health's own API
+    // (2026-12-15): exact daily totals with no Health Connect setup. The
+    // sign-in opens in the browser and the callback page sends them back.
+    if (brand.id === "google_health") {
+      window.location.assign(FITBIT_CONNECT_PATH);
+      return;
+    }
     setChosenBrand(brand);
     storeBrand(brand);
     if (connected) {
@@ -354,7 +362,14 @@ export function WearableConnectionCard({
           </p>
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           {!onDeviceHealthAvailable || !platform ? (
-            <p className="mt-3 text-sm text-card-light-muted">Open the My Fit Pod app on your phone to connect your watch.</p>
+            <>
+              <a href={FITBIT_CONNECT_PATH} className={`${buttonClass} mt-4 block`}>
+                Connect Fitbit or Pixel Watch
+              </a>
+              <p className="mt-3 text-sm text-card-light-muted">
+                Other watches connect in the My Fit Pod app on your phone.
+              </p>
+            </>
           ) : setupStage === "closed" ? (
             <button type="button" onClick={() => setSetupStage("pick")} className={`${buttonClass} mt-4`}>
               Connect your watch

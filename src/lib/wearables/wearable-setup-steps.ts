@@ -73,6 +73,8 @@ export const WEARABLE_BRANDS: WearableBrandOption[] = [
   },
   {
     id: "google_health",
+    // Picking this connects through the Google Health API instead
+    // (WearableConnectionCard), so these steps are only a fallback.
     label: "Fitbit or Pixel Watch (Google Health app)",
     platforms: ["android", "ios"],
     steps: {

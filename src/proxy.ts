@@ -67,6 +67,9 @@ const PUBLIC_API_EXACT_PATHS = [
   "/api/notifications/trial-messages",
   "/api/health",
   "/api/wearables/sync",
+  // Google's sign-in returns here in Chrome, with no app session; the
+  // route checks its own signed state instead (2026-12-15).
+  "/api/wearables/fitbit/callback",
   "/api/account/delete-request",
 ];
 

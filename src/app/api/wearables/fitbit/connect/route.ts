@@ -1,11 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { randomBytes } from "crypto";
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId } from "@/lib/data/member";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { buildAuthorizationUrl } from "@/lib/wearables/google-health";
-
-const STATE_COOKIE = "wearable_oauth_state";
+import { createOAuthState } from "@/lib/wearables/oauth-state";
 
 // Starts the OAuth flow — a plain top-level GET navigation (a link/button
 // on the Profile page, not a fetch), since the member's browser needs to
@@ -30,21 +28,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/health", request.url));
   }
 
-  // CSRF protection on the OAuth callback — a random value only this
-  // response's cookie and the eventual callback's query string both
-  // know, so a forged callback request (without the matching cookie)
-  // can't be used to link an attacker's Fitbit account to a victim's
-  // session. Doesn't need to encode the member id — the callback
-  // re-derives the member from the session cookie, same as this route.
-  const state = randomBytes(16).toString("hex");
-
-  const response = NextResponse.redirect(buildAuthorizationUrl(state));
-  response.cookies.set(STATE_COOKIE, state, {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    maxAge: 600,
-    path: "/",
-  });
-  return response;
+  // Signed state naming this member (src/lib/wearables/oauth-state.ts),
+  // not a cookie: in the Android app Google's sign-in opens in Chrome,
+  // which has neither the app's session nor its cookies (2026-12-15).
+  return NextResponse.redirect(buildAuthorizationUrl(createOAuthState(member.id)));
 }
