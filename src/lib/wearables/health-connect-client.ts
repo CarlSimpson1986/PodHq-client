@@ -105,6 +105,49 @@ async function queryDailySamples(
   return reduced;
 }
 
+// Per app per day step totals with each app's overlapping records counted
+// once (2026-12-15). An app re-syncing can write the same stretch of time
+// again; Health Connect's own total ignores that, a plain sum doesn't
+// (a Fitbit 20,566 day came out 23,080). Records are taken in start
+// order and any part of one that an earlier record from the same app
+// already covered is dropped, assuming steps spread evenly across a
+// record.
+function stepsPerDayPerSource(samples: HealthSample[]): Map<string, Map<string, { sourceName: string | null; steps: number }>> {
+  const bySource = new Map<string, HealthSample[]>();
+  for (const sample of samples) {
+    const sourceId = sample.sourceId ?? sample.sourceName ?? "unknown";
+    const list = bySource.get(sourceId) ?? [];
+    list.push(sample);
+    bySource.set(sourceId, list);
+  }
+  const out = new Map<string, Map<string, { sourceName: string | null; steps: number }>>();
+  for (const [sourceId, list] of bySource) {
+    list.sort((a, b) => Date.parse(a.startDate) - Date.parse(b.startDate));
+    let coveredUntil = -Infinity;
+    for (const sample of list) {
+      const start = Date.parse(sample.startDate);
+      const end = Math.max(start, Date.parse(sample.endDate));
+      let counted: number;
+      if (end <= coveredUntil) {
+        counted = 0;
+      } else if (start >= coveredUntil || end === start) {
+        counted = sample.value;
+      } else {
+        counted = sample.value * ((end - coveredUntil) / (end - start));
+      }
+      coveredUntil = Math.max(coveredUntil, end);
+      if (counted <= 0) continue;
+      const day = toDateKey(sample.startDate);
+      const days = out.get(day) ?? new Map<string, { sourceName: string | null; steps: number }>();
+      const current = days.get(sourceId) ?? { sourceName: sample.sourceName ?? null, steps: 0 };
+      current.steps += counted;
+      days.set(sourceId, current);
+      out.set(day, days);
+    }
+  }
+  return out;
+}
+
 // Steps per day from the single app that counted the most (2026-12-15).
 // Health Connect's own daily total takes, for any overlapping stretch,
 // whichever app is highest in the member's "Data sources and priority"
@@ -115,17 +158,9 @@ async function queryDailySamples(
 // count the same walk twice).
 async function queryDailyStepsBestSource(startDate: string, endDate: string): Promise<Map<string, number>> {
   const result = await Health.readSamples({ dataType: "steps", startDate, endDate, limit: 100000 });
-  const perDayPerSource = new Map<string, Map<string, number>>();
-  for (const sample of result.samples) {
-    const day = toDateKey(sample.startDate);
-    const source = sample.sourceId ?? sample.sourceName ?? "unknown";
-    const bySource = perDayPerSource.get(day) ?? new Map<string, number>();
-    bySource.set(source, (bySource.get(source) ?? 0) + sample.value);
-    perDayPerSource.set(day, bySource);
-  }
   const best = new Map<string, number>();
-  for (const [day, bySource] of perDayPerSource) {
-    best.set(day, Math.round(Math.max(...bySource.values())));
+  for (const [day, bySource] of stepsPerDayPerSource(result.samples)) {
+    best.set(day, Math.round(Math.max(...[...bySource.values()].map((v) => v.steps))));
   }
   return best;
 }
@@ -257,17 +292,7 @@ export async function getStepsBySource(days = 3): Promise<StepSourceDay[]> {
     endDate: end.toISOString(),
     limit: 100000,
   });
-  const byDay = new Map<string, Map<string, { sourceName: string | null; steps: number }>>();
-  for (const sample of result.samples) {
-    const day = toDateKey(sample.startDate);
-    const sourceId = sample.sourceId ?? sample.sourceName ?? "unknown";
-    const bySource = byDay.get(day) ?? new Map<string, { sourceName: string | null; steps: number }>();
-    const current = bySource.get(sourceId) ?? { sourceName: sample.sourceName ?? null, steps: 0 };
-    current.steps += sample.value;
-    bySource.set(sourceId, current);
-    byDay.set(day, bySource);
-  }
-  return [...byDay.entries()]
+  return [...stepsPerDayPerSource(result.samples).entries()]
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([day, bySource]) => ({
       day,
