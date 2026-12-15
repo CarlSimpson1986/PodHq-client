@@ -64,6 +64,15 @@ const optionClass = (selected: boolean) =>
       : "border-card-light-border text-card-light-foreground hover:bg-card-border/10"
   }`;
 
+// Three across on a phone leaves too little room for "Intermediate" at
+// optionClass's padding and size, so it was cut off (2026-12-15).
+const experienceOptionClass = (selected: boolean) =>
+  `min-w-0 rounded-lg border px-1 py-2 text-center text-xs font-medium sm:text-sm ${
+    selected
+      ? "border-card-light-foreground bg-card-light-foreground text-white"
+      : "border-card-light-border text-card-light-foreground hover:bg-card-border/10"
+  }`;
+
 export interface CoachProfileEditFormValues {
   goal: Goal;
   experienceLevel: ExperienceLevel;
@@ -222,7 +231,7 @@ export function CoachProfileEditForm({ initial }: { initial: CoachProfileEditFor
               key={level}
               type="button"
               onClick={() => update("experienceLevel", level)}
-              className={optionClass(form.experienceLevel === level)}
+              className={experienceOptionClass(form.experienceLevel === level)}
             >
               {EXPERIENCE_LABELS[level]}
             </button>
