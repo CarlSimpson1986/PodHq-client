@@ -155,8 +155,7 @@ async function postSnapshots(snapshots: DailySnapshot[]): Promise<void> {
 // Requests permission, records the connection server-side, and does an
 // immediate backfilled sync so the member sees real data on the Health
 // tab right away rather than an empty "calibrating" state.
-export async function connectHealthConnect(): Promise<{ connected: boolean; reason?: string }> {
-  const provider = onDeviceHealthProvider();
+export async function connectHealthConnect(): Promise<{ connected: boolean; reason?: string }> {  const provider = onDeviceHealthProvider();
   if (!provider) {
     return { connected: false, reason: "Not supported on this platform." };
   }
@@ -183,6 +182,31 @@ export async function connectHealthConnect(): Promise<{ connected: boolean; reas
   const snapshots = await readRecentSnapshots(INITIAL_BACKFILL_DAYS);
   await postSnapshots(snapshots);
   return { connected: true };
+}
+
+// Which apps wrote the member's step records over the last two days
+// (Health Connect package names), 2026-12-15. Lets the Health tab spot a
+// watch whose app isn't sharing yet, the case where only the phone's own
+// lower count reaches us. Android only: HealthKit doesn't report sources
+// the same way, and the check hasn't been tried there.
+export async function getRecentStepSourceIds(): Promise<string[]> {
+  if (onDeviceHealthProvider() !== "health_connect") return [];
+  const end = new Date();
+  const start = new Date(end.getTime() - 2 * 24 * 60 * 60 * 1000);
+  const result = await Health.readSamples({
+    dataType: "steps",
+    startDate: start.toISOString(),
+    endDate: end.toISOString(),
+    limit: 2000,
+  });
+  return [...new Set(result.samples.map((s) => s.sourceId).filter((id): id is string => Boolean(id)))];
+}
+
+// Opens Health Connect's own settings (data sources and priority live
+// there). Older app builds may lack this in the native plugin, so callers
+// fall back to written directions when it throws.
+export async function openHealthConnectSettings(): Promise<void> {
+  await Health.openHealthConnectSettings();
 }
 
 // Called opportunistically (Health tab mount, app foreground) — see the

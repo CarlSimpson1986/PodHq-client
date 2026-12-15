@@ -4,13 +4,17 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   connectHealthConnect,
+  getRecentStepSourceIds,
   isOnDeviceHealthSupported,
+  openHealthConnectSettings,
   onDeviceHealthProvider,
   syncHealthConnect,
 } from "@/lib/wearables/health-connect-client";
 import type { WearableProvider } from "@/lib/data/wearables";
 import {
   PRIORITY_STEP,
+  brandById,
+  brandIsSharing,
   brandsForPlatform,
   storeName,
   type HealthPlatform,
@@ -18,6 +22,28 @@ import {
 } from "@/lib/wearables/wearable-setup-steps";
 
 const NOOP_SUBSCRIBE = () => () => {};
+
+// The watch brand the member picked, kept on this phone only (2026-12-15)
+// so the Health tab can re-check that its app is still sharing steps.
+const BRAND_STORAGE_KEY = "mfp.wearableBrand";
+
+type SharingCheck = { brand: WearableBrandOption; status: "checking" | "sharing" | "not_sharing" };
+
+function readStoredBrand(): WearableBrandOption | null {
+  try {
+    return brandById(window.localStorage.getItem(BRAND_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function storeBrand(brand: WearableBrandOption) {
+  try {
+    window.localStorage.setItem(BRAND_STORAGE_KEY, brand.id);
+  } catch {
+    // Storage blocked: the check just won't run on the next open.
+  }
+}
 
 const buttonClass =
   "w-full rounded-lg bg-card-light-foreground px-4 py-3 text-center text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50";
@@ -34,13 +60,13 @@ const PROVIDER_LABEL: Record<WearableProvider, string> = {
 
 // Redesigned 2026-08-28: per-metric current-value+trend now lives in its
 // own card each (StepGauge, and HealthMetricCard for sleep/RHR/HRV) on
-// the Health page below this one â€” showing the same four numbers again
+// the Health page below this one — showing the same four numbers again
 // here was a flat, non-expandable duplicate of what those cards already
 // do better. This card is connection status only now: connect/refresh/
 // disconnect, plus when it last synced.
 //
 // On-device health (Health Connect on Android, HealthKit on iOS added
-// 2026-09-09) added 2026-09-01 as a second option alongside Fitbit â€” only
+// 2026-09-09) added 2026-09-01 as a second option alongside Fitbit — only
 // offered inside a native app (isOnDeviceHealthSupported), since it's a
 // device-local API with no PWA/web equivalent. "Refresh" for it re-reads
 // on-device data and re-POSTs rather than hitting the Fitbit refresh
@@ -60,7 +86,7 @@ export function WearableConnectionCard({
   const [refreshing, setRefreshing] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // useSyncExternalStore, not a useState+useEffect pair â€” isOnDeviceHealthSupported()
+  // useSyncExternalStore, not a useState+useEffect pair — isOnDeviceHealthSupported()
   // reads Capacitor's browser-only globals, so the client's first render would
   // compute a real value against the server's stubbed `false`, a genuine
   // hydration mismatch (React error #418), not just the react-hooks/set-state-in-effect
@@ -75,8 +101,25 @@ export function WearableConnectionCard({
   // Anyone already connected via Fitbit keeps Refresh/Disconnect below.
   const [setupStage, setSetupStage] = useState<"closed" | "pick" | "steps">("closed");
   const [chosenBrand, setChosenBrand] = useState<WearableBrandOption | null>(null);
+  const [sharingCheck, setSharingCheck] = useState<SharingCheck | null>(null);
 
-  // Opportunistic sync on mount â€” the "app foreground" trigger mentioned
+  // Android: does the picked brand's app appear on recent step records?
+  // If only the phone does, the member's watch steps aren't reaching us.
+  async function runSharingCheck(brand: WearableBrandOption) {
+    if (onDeviceHealthProvider() !== "health_connect" || brand.androidPackages.length === 0) {
+      setSharingCheck(null);
+      return;
+    }
+    setSharingCheck({ brand, status: "checking" });
+    try {
+      const sourceIds = await getRecentStepSourceIds();
+      setSharingCheck({ brand, status: brandIsSharing(brand, sourceIds) ? "sharing" : "not_sharing" });
+    } catch {
+      setSharingCheck(null);
+    }
+  }
+
+  // Opportunistic sync on mount — the "app foreground" trigger mentioned
   // in health-connect-client.ts, since there's no background cron for
   // this source. Silent: a failure here just means today's numbers are a
   // day stale until the next open, not worth surfacing as an error the
@@ -85,7 +128,12 @@ export function WearableConnectionCard({
     if (connected && (provider === "health_connect" || provider === "healthkit") && isOnDeviceHealthSupported()) {
       syncHealthConnect()
         .then(() => router.refresh())
-        .catch(() => {});
+        .catch(() => {})
+        .then(() => {
+          // After the sync, so the check sees the freshest records.
+          const storedBrand = readStoredBrand();
+          if (storedBrand) return runSharingCheck(storedBrand);
+        });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -134,6 +182,13 @@ export function WearableConnectionCard({
   // to the permission screen; the rest see their sharing steps first.
   function chooseBrand(brand: WearableBrandOption) {
     setChosenBrand(brand);
+    storeBrand(brand);
+    if (connected) {
+      // Picked from "Steps look low?" while already connected.
+      setSetupStage("closed");
+      void runSharingCheck(brand);
+      return;
+    }
     if (platform && brand.steps[platform].length === 0) {
       void handleConnectHealthConnect();
       return;
@@ -151,11 +206,99 @@ export function WearableConnectionCard({
         return;
       }
       router.refresh();
+      setSetupStage("closed");
+      if (chosenBrand) void runSharingCheck(chosenBrand);
     } catch {
       setError("Something went wrong. Try again.");
     } finally {
       setConnecting(false);
     }
+  }
+
+  async function handleCheckAgain(brand: WearableBrandOption) {
+    try {
+      await syncHealthConnect();
+      router.refresh();
+    } catch {
+      // The check below still tells the member where things stand.
+    }
+    await runSharingCheck(brand);
+  }
+
+  async function handleOpenHealthConnect() {
+    setError(null);
+    try {
+      await openHealthConnectSettings();
+    } catch {
+      setError("Couldn't open Health Connect from here. Find it by searching Health Connect in your phone's Settings.");
+    }
+  }
+
+  function renderPicker() {
+    if (!platform) return null;
+    return (
+      <div className="mt-4">
+        <p className="text-sm font-semibold">What do you wear?</p>
+        <div className="mt-2 space-y-2">
+          {brandsForPlatform(platform).map((brand) => (
+            <button
+              key={brand.id}
+              type="button"
+              onClick={() => chooseBrand(brand)}
+              disabled={connecting}
+              className={`${secondaryButtonClass} text-left`}
+            >
+              {brand.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => setSetupStage("closed")} className="mt-3 text-sm text-card-light-muted underline">
+          Cancel
+        </button>
+      </div>
+    );
+  }
+
+  function renderSharingCheck() {
+    if (!sharingCheck) return null;
+    const { brand, status } = sharingCheck;
+    if (status === "checking") {
+      return <p className="mt-3 text-sm text-card-light-muted">Checking your {brand.label} is sharing steps...</p>;
+    }
+    if (status === "sharing") {
+      return <p className="mt-3 text-sm text-card-light-muted">Your {brand.label} is sharing its steps with us.</p>;
+    }
+    return (
+      <div className="mt-4 rounded-lg border border-danger/50 p-4">
+        <p className="text-sm font-semibold">Your {brand.label} isn&apos;t sharing its steps yet</p>
+        <p className="mt-1 text-sm text-card-light-muted">
+          So far we only see the steps your phone counts on its own. To fix it:
+        </p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
+          {brand.steps.android.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        <p className="mt-3 text-sm text-card-light-muted">{PRIORITY_STEP.android}</p>
+        {brand.playStoreId && brand.androidAppName && (
+          <>
+            <a
+              href={`https://play.google.com/store/apps/details?id=${brand.playStoreId}`}
+              className={`${buttonClass} mt-4 block`}
+            >
+              Open {brand.androidAppName}
+            </a>
+            <p className="mt-1 text-xs text-card-light-muted">Opens its Play Store page. Tap Open there.</p>
+          </>
+        )}
+        <button type="button" onClick={handleOpenHealthConnect} className={`${secondaryButtonClass} mt-2`}>
+          Open Health Connect
+        </button>
+        <button type="button" onClick={() => handleCheckAgain(brand)} className={`${secondaryButtonClass} mt-2`}>
+          I&apos;ve done it, check again
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -166,7 +309,7 @@ export function WearableConnectionCard({
         <>
           <p className="mt-1 text-sm text-card-light-muted">
             Connect a wearable to bring your steps, sleep and resting heart rate into your AI Coach. We read this data to
-            personalise your weekly check-in â€” nothing is shared, and you can disconnect at any time.
+            personalise your weekly check-in — nothing is shared, and you can disconnect at any time.
           </p>
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           {!onDeviceHealthAvailable || !platform ? (
@@ -176,25 +319,7 @@ export function WearableConnectionCard({
               Connect your watch
             </button>
           ) : setupStage === "pick" ? (
-            <div className="mt-4">
-              <p className="text-sm font-semibold">What do you wear?</p>
-              <div className="mt-2 space-y-2">
-                {brandsForPlatform(platform).map((brand) => (
-                  <button
-                    key={brand.id}
-                    type="button"
-                    onClick={() => chooseBrand(brand)}
-                    disabled={connecting}
-                    className={`${secondaryButtonClass} text-left`}
-                  >
-                    {brand.label}
-                  </button>
-                ))}
-              </div>
-              <button type="button" onClick={() => setSetupStage("closed")} className="mt-3 text-sm text-card-light-muted underline">
-                Cancel
-              </button>
-            </div>
+            renderPicker()
           ) : chosenBrand ? (
             <div className="mt-4">
               <p className="text-sm font-semibold">First, let your {chosenBrand.label} share with {storeName(platform)}</p>
@@ -218,9 +343,19 @@ export function WearableConnectionCard({
         <>
           <p className="mt-1 text-sm text-card-light-muted">Connected via {provider ? PROVIDER_LABEL[provider] : "a wearable"}.</p>
           <p className="mt-3 text-sm text-card-light-muted">
-            {lastSyncedDate ? `Last synced ${lastSyncedDate}.` : "No data synced yet â€” refresh below to pull it in now."}
+            {lastSyncedDate ? `Last synced ${lastSyncedDate}.` : "No data synced yet — refresh below to pull it in now."}
           </p>
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+          {renderSharingCheck()}
+          {platform === "android" && (provider === "health_connect") && (
+            setupStage === "pick" ? (
+              renderPicker()
+            ) : (
+              <button type="button" onClick={() => setSetupStage("pick")} className="mt-3 text-sm text-card-light-muted underline">
+                Steps look low? Check your watch is sharing
+              </button>
+            )
+          )}
           <button type="button" onClick={handleRefresh} disabled={refreshing} className={`${buttonClass} mt-4`}>
             {refreshing ? "Refreshing..." : "Refresh"}
           </button>

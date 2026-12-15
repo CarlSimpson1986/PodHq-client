@@ -19,6 +19,15 @@ export interface WearableBrandOption {
   platforms: HealthPlatform[];
   /** Steps to show before connecting. Empty means connect straight away. */
   steps: Record<HealthPlatform, string[]>;
+  /**
+   * Android only: the brand app's package names as Health Connect reports
+   * them on each step record (dataOrigin). Used to spot a watch that
+   * isn't sharing yet. Empty means we can't check this choice.
+   */
+  androidPackages: string[];
+  /** Play Store listing to send the member to their brand app. */
+  androidAppName?: string;
+  playStoreId?: string;
 }
 
 const STORE_NAME: Record<HealthPlatform, string> = {
@@ -40,6 +49,7 @@ export const WEARABLE_BRANDS: WearableBrandOption[] = [
     label: "Apple Watch",
     platforms: ["ios"],
     steps: { ios: [], android: [] },
+    androidPackages: [],
   },
   {
     id: "garmin",
@@ -57,6 +67,9 @@ export const WEARABLE_BRANDS: WearableBrandOption[] = [
         "Turn on all categories.",
       ],
     },
+    androidPackages: ["com.garmin.android.apps.connectmobile"],
+    androidAppName: "Garmin Connect",
+    playStoreId: "com.garmin.android.apps.connectmobile",
   },
   {
     id: "google_health",
@@ -65,8 +78,9 @@ export const WEARABLE_BRANDS: WearableBrandOption[] = [
     steps: {
       android: [
         "Open the Google Health app.",
-        "Tap Connections, then Partner apps, then Manage Health Connect.",
-        "Allow Steps, Sleep and Heart rate.",
+        "Tap Connections, then Partner apps.",
+        "Tap Sync your favorite health apps, then Set up, then Accept.",
+        "Choose Allow all for fitness data, then Allow. (Already set up? Partner apps then shows Manage Health Connect instead.)",
       ],
       ios: [
         "Open the Google Health app.",
@@ -74,6 +88,11 @@ export const WEARABLE_BRANDS: WearableBrandOption[] = [
         "Turn on Sync to Apple Health and allow all categories.",
       ],
     },
+    // The Google Health app kept the Fitbit app's package when it was
+    // renamed; Google Fit's is included for Pixel Watch owners on it.
+    androidPackages: ["com.fitbit.FitbitMobile", "com.google.android.apps.fitness"],
+    androidAppName: "Google Health",
+    playStoreId: "com.fitbit.FitbitMobile",
   },
   {
     id: "samsung",
@@ -87,6 +106,9 @@ export const WEARABLE_BRANDS: WearableBrandOption[] = [
       ],
       ios: [],
     },
+    androidPackages: ["com.sec.android.app.shealth"],
+    androidAppName: "Samsung Health",
+    playStoreId: "com.sec.android.app.shealth",
   },
   {
     id: "oura",
@@ -96,6 +118,9 @@ export const WEARABLE_BRANDS: WearableBrandOption[] = [
       android: ["Open the Oura app.", "Go to Settings, then Data sharing, then Health Connect.", "Turn on the data you want to share."],
       ios: ["Open the Oura app.", "Go to Settings, then Data sharing, then Apple Health.", "Turn on Connect to Health."],
     },
+    androidPackages: ["com.ouraring.oura"],
+    androidAppName: "Oura",
+    playStoreId: "com.ouraring.oura",
   },
   {
     id: "other",
@@ -113,12 +138,14 @@ export const WEARABLE_BRANDS: WearableBrandOption[] = [
         "Turn on Steps, Sleep and Heart rate.",
       ],
     },
+    androidPackages: [],
   },
   {
     id: "phone_only",
     label: "Nothing, just my phone",
     platforms: ["android", "ios"],
     steps: { ios: [], android: [] },
+    androidPackages: [],
   },
 ];
 
@@ -128,4 +155,13 @@ export function brandsForPlatform(platform: HealthPlatform): WearableBrandOption
 
 export function storeName(platform: HealthPlatform): string {
   return STORE_NAME[platform];
+}
+
+export function brandById(id: string | null): WearableBrandOption | null {
+  return WEARABLE_BRANDS.find((b) => b.id === id) ?? null;
+}
+
+/** True when any of the brand's apps wrote one of the recent step records. */
+export function brandIsSharing(brand: WearableBrandOption, stepSourceIds: string[]): boolean {
+  return brand.androidPackages.some((pkg) => stepSourceIds.includes(pkg));
 }
