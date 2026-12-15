@@ -51,11 +51,14 @@ interface DailySnapshot {
   hrvMs: number | null;
 }
 
-// AggregatedSample.startDate is an ISO 8601 bucket start; bucket: 'day'
-// buckets by the device's local calendar day, so the date portion of
-// startDate is already the right key — no separate timezone conversion.
-function toDateKey(startDate: string): string {
-  return startDate.slice(0, 10);
+// The phone's own calendar date for an ISO timestamp. Fixed 2026-12-15:
+// this used to slice the UTC date out of the ISO string, which in summer
+// time files anything between midnight and 1am under the day before.
+function toDateKey(isoDate: string): string {
+  const d = new Date(isoDate);
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${month}-${day}`;
 }
 
 async function queryDailyAggregate(
@@ -104,8 +107,11 @@ async function queryDailySamples(
 
 async function readRecentSnapshots(days: number): Promise<DailySnapshot[]> {
   const end = new Date();
-  const start = new Date(end);
-  start.setDate(start.getDate() - days);
+  // Start at the phone's local midnight. Fixed 2026-12-15: the plugin's
+  // 'day' bucket is 24 hours counted from the start time, not a calendar
+  // day, so starting at "now" made every stored "day" run from this time
+  // yesterday to this time today, mixing two days' steps under one date.
+  const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
   const startDate = start.toISOString();
   const endDate = end.toISOString();
 
@@ -121,7 +127,7 @@ async function readRecentSnapshots(days: number): Promise<DailySnapshot[]> {
   // baseline window server-side — a partial, still-in-progress day isn't
   // a real data point yet, it'd just understate steps/sleep vs. every
   // other synced day.
-  const todayKey = end.toISOString().slice(0, 10);
+  const todayKey = toDateKey(end.toISOString());
   dates.delete(todayKey);
 
   return Array.from(dates).map((recordedDate) => ({
