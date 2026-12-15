@@ -6,6 +6,8 @@ import {
   INITIAL_BACKFILL_DAYS,
   connectHealthConnect,
   getRecentStepSourceIds,
+  getStepsBySource,
+  type StepSourceDay,
   isOnDeviceHealthSupported,
   openHealthConnectSettings,
   onDeviceHealthProvider,
@@ -27,6 +29,24 @@ const NOOP_SUBSCRIBE = () => () => {};
 // The watch brand the member picked, kept on this phone only (2026-12-15)
 // so the Health tab can re-check that its app is still sharing steps.
 const BRAND_STORAGE_KEY = "mfp.wearableBrand";
+
+// Friendly names for the step sources Health Connect reports.
+const SOURCE_LABELS: Record<string, string> = {
+  "com.fitbit.FitbitMobile": "Google Health (Fitbit)",
+  "com.google.android.apps.fitness": "Google Fit",
+  "com.sec.android.app.shealth": "Samsung Health",
+  "com.garmin.android.apps.connectmobile": "Garmin Connect",
+  "com.ouraring.oura": "Oura",
+};
+
+function sourceLabel(sourceId: string, sourceName: string | null): string {
+  return SOURCE_LABELS[sourceId] ?? sourceName ?? sourceId;
+}
+
+function dayLabel(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
 
 type SharingCheck = { brand: WearableBrandOption; status: "checking" | "sharing" | "not_sharing" };
 
@@ -103,6 +123,18 @@ export function WearableConnectionCard({
   const [setupStage, setSetupStage] = useState<"closed" | "pick" | "steps">("closed");
   const [chosenBrand, setChosenBrand] = useState<WearableBrandOption | null>(null);
   const [sharingCheck, setSharingCheck] = useState<SharingCheck | null>(null);
+  const [stepSources, setStepSources] = useState<StepSourceDay[] | null>(null);
+  const [stepSourcesError, setStepSourcesError] = useState(false);
+
+  async function loadStepSources() {
+    if (onDeviceHealthProvider() !== "health_connect") return;
+    try {
+      setStepSources(await getStepsBySource(3));
+      setStepSourcesError(false);
+    } catch {
+      setStepSourcesError(true);
+    }
+  }
 
   // Android: does the picked brand's app appear on recent step records?
   // If only the phone does, the member's watch steps aren't reaching us.
@@ -132,6 +164,7 @@ export function WearableConnectionCard({
         .catch(() => {})
         .then(() => {
           // After the sync, so the check sees the freshest records.
+          void loadStepSources();
           const storedBrand = readStoredBrand();
           if (storedBrand) return runSharingCheck(storedBrand);
         });
@@ -163,6 +196,7 @@ export function WearableConnectionCard({
     try {
       if (provider === "health_connect" || provider === "healthkit") {
         await syncHealthConnect(INITIAL_BACKFILL_DAYS);
+        void loadStepSources();
       } else {
         const res = await fetch("/api/wearables/fitbit/refresh", { method: "POST" });
         const body = await res.json();
@@ -354,6 +388,31 @@ export function WearableConnectionCard({
           </p>
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           {renderSharingCheck()}
+          {platform === "android" && provider === "health_connect" && (stepSources || stepSourcesError) && (
+            <div className="mt-4 rounded-lg border border-card-light-border p-4">
+              <p className="text-sm font-semibold">Where your steps come from</p>
+              <p className="mt-1 text-xs text-card-light-muted">
+                Each app&apos;s steps as Health Connect gives them to us. We use the biggest each day.
+              </p>
+              {stepSourcesError ? (
+                <p className="mt-2 text-sm text-danger">Couldn&apos;t read your steps from Health Connect.</p>
+              ) : stepSources && stepSources.length === 0 ? (
+                <p className="mt-2 text-sm">No steps in Health Connect for the last 3 days.</p>
+              ) : (
+                stepSources?.map((d) => (
+                  <div key={d.day} className="mt-2">
+                    <p className="text-xs font-semibold">{dayLabel(d.day)}</p>
+                    {d.sources.map((src) => (
+                      <p key={src.sourceId} className="flex justify-between text-sm">
+                        <span className="truncate pr-2">{sourceLabel(src.sourceId, src.sourceName)}</span>
+                        <span>{src.steps.toLocaleString("en-GB")}</span>
+                      </p>
+                    ))}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
           {platform === "android" &&
             (setupStage === "pick" ? (
               renderPicker()

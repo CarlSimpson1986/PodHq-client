@@ -239,6 +239,44 @@ export async function getRecentStepSourceIds(): Promise<string[]> {
   return [...new Set(result.samples.map((s) => s.sourceId).filter((id): id is string => Boolean(id)))];
 }
 
+export interface StepSourceDay {
+  day: string;
+  sources: { sourceId: string; sourceName: string | null; steps: number }[];
+}
+
+// Steps per app per day for the last `days` days including today, for
+// the Health page's "Where your steps come from" box (2026-12-15). Shows
+// the member, and us, exactly what Health Connect hands over, so a watch
+// that isn't sharing is visible instead of guessed at.
+export async function getStepsBySource(days = 3): Promise<StepSourceDay[]> {
+  const end = new Date();
+  const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - (days - 1));
+  const result = await Health.readSamples({
+    dataType: "steps",
+    startDate: start.toISOString(),
+    endDate: end.toISOString(),
+    limit: 100000,
+  });
+  const byDay = new Map<string, Map<string, { sourceName: string | null; steps: number }>>();
+  for (const sample of result.samples) {
+    const day = toDateKey(sample.startDate);
+    const sourceId = sample.sourceId ?? sample.sourceName ?? "unknown";
+    const bySource = byDay.get(day) ?? new Map<string, { sourceName: string | null; steps: number }>();
+    const current = bySource.get(sourceId) ?? { sourceName: sample.sourceName ?? null, steps: 0 };
+    current.steps += sample.value;
+    bySource.set(sourceId, current);
+    byDay.set(day, bySource);
+  }
+  return [...byDay.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([day, bySource]) => ({
+      day,
+      sources: [...bySource.entries()]
+        .map(([sourceId, v]) => ({ sourceId, sourceName: v.sourceName, steps: Math.round(v.steps) }))
+        .sort((x, y) => y.steps - x.steps),
+    }));
+}
+
 // Opens Health Connect's own settings (data sources and priority live
 // there). Older app builds may lack this in the native plugin, so callers
 // fall back to written directions when it throws.
