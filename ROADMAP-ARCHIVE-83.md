@@ -1,0 +1,23 @@
+# ROADMAP archive 83
+
+Split out of ROADMAP.md on 2026-12-17 to keep it under the ~15,000-character import limit. Finished and stable: early access at opening-soon gyms (2026-12-08), Recovery Room waiver wording and the unlock welcome screen (2026-12-12), and the signup lookup past 1000 users (2026-12-13).
+
+## Early access at an opening-soon gym — 2026-12-08
+
+podHQ `0113` adds `members.early_access` (staff toggle on the podHQ member profile). `isBookingBlockedForMember()` in `src/lib/gym.ts` (tested) now gates `/api/bookings`, `/api/waitlist` and the Book page's "opens soon" card, so a flagged member can book/waitlist at a gym in `OPENING_SOON_GYMS` (first use: Sahir testing Croydon booking + doors). Purchases still use `paymentsBlockedForGym`. tsc/vitest (243) clean; not click-tested (no Croydon members yet), first real test is Sahir's.
+
+## Recovery Room waiver wording — 2026-12-12
+
+A sauna / infrared sauna / cold plunge / ice bath paragraph (drafted 2026-10-27 for Hove's Recovery Room, worded "where a facility includes" so it's harmless elsewhere) added to `waiver-terms.ts` (shown on the access waiver form) and clause 18 of `terms-and-conditions.ts`. Carl confirmed it's in line with the gym's insurance. No re-acceptance by existing members (no waiver versioning; the terms already say continued use = acceptance).
+
+## Unlock welcome screen + voice — 2026-12-12
+
+After a door really unlocks, a full-screen welcome (`unlock-welcome.tsx`: padlock animation, "Welcome, {first name}", "Have a good workout") plays a pre-recorded AI voice clip (chime removed same day, Carl disliked it) (`public/sounds/unlock-welcome.mp3`; device speech was too robotic), then moves on to the workout as before (auto after 4s, or tap). Sound is primed in the tap handler because the unlock request outlasts the browser's gesture window (`src/lib/unlock-sound.ts`, all failures silent). Wired into the Home card, Bookings and the two-door buttons (shown on the first door only). `.mp3` added to `proxy.ts`'s matcher exclusions so signed-out requests aren't redirected. `firstName()` in `src/lib/names.ts` (tested). Carl heard it on desktop; first live Hove unlock on his phone worked (after the PDK group fix). Two-door "Unlocked" note now clears after 5s (it stayed on screen after the splash).
+
+**2026-12-12 (later) — Hove PDK groups + Access flow.** Hove unlocks failed because its PDK has no "Booking Access" group (only Gym Access / Recovery Access); `api/unlock` now sends the room's `provider_config.accessGroup` to podHQ (podHq `0114`, its history #78). Access questionnaire "went round in circles": `/access` now skips to the first unfinished step, carries `?next=` back to Home/Bookings, and finishes with a full page load so the 30s client cache can't show "Complete Access" again (`src/lib/access-flow.ts`, tested). Not click-tested.
+
+## Signup lookup past 1000 users + refund window — 2026-12-13
+
+Signup's existing-account check and `/api/account/delete-request` used `listUsers({ perPage: 1000 })`, so they only saw the first 1000 users in the shared project. Now `findAuthUserIdByEmail()` (`src/lib/auth/find-auth-user.ts`, tested) calls podHq's `0116` RPC. podHq `0115` restores the 3-hour refund cut-off the UI already promised. vitest 257. Full audit: podHq history #80.
+
+**2026-12-13 (later) — unlock timings + waitlist cron.** `/api/unlock` stores per-step ms (incl. the phone's GPS time via the new shared `src/lib/unlock-location.ts`, and podHQ's PDK steps) in `pod_access_events.timings_ms` (podHq `0117`, its history #81). Waitlist expiry cron now every 5 minutes (Pro plan), skipping past slots.

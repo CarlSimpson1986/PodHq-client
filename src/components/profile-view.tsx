@@ -16,6 +16,7 @@ import {
   LockIcon,
   HeartPulseIcon,
   TrophyIcon,
+  SparkleIcon,
 } from "@/components/icons";
 
 // Defensive display only — GENDER_OPTIONS (lib/validation/access.ts) is
@@ -279,6 +280,7 @@ export function ProfileView({
             <div className="card-light">
               <ListRow href="/health" label="Health" icon={HeartPulseIcon} />
               <ListRow href="/community" label="Community" icon={TrophyIcon} />
+              <ListRow href="/rewards" label="Rewards" icon={SparkleIcon} />
             </div>
           </section>
 

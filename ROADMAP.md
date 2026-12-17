@@ -14,9 +14,9 @@ deploy. Started as an Aylesbury Berryfields-only pilot (decided
 dropdown — see the archive below for the pilot-era stage detail.
 
 **Older history has been split into numbered archive files** —
-`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-82.md`, covering the pilot
+`ROADMAP-ARCHIVE.md` through `ROADMAP-ARCHIVE-83.md`, covering the pilot
 mechanism proof (2026-08-05) through PDK auto-link (2026-09-23) plus the
-Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04), lead nurture (2026-10-04) and the Apple resubmission round (2026-10-13) and the locked-out test member fix (2026-10-16) and the Apple guest-browsing fix (2026-11-12) and the Hove booking-length access fix (2026-10-13) and the Gift Voucher revert (2026-11-14) and the iPhone status-bar icon (2026-12-07) —
+Apple account-deletion link (2026-10-01) Play Store launch (2026-10-03) and Hove two-door unlock (2026-10-04), lead nurture (2026-10-04) and the Apple resubmission round (2026-10-13) and the locked-out test member fix (2026-10-16) and the Apple guest-browsing fix (2026-11-12) and the Hove booking-length access fix (2026-10-13) and the Gift Voucher revert (2026-11-14) and the iPhone status-bar icon (2026-12-07) and the early-December fixes (early access, waiver, unlock welcome, signup lookup, 2026-12-08 to 12-13) —
 all split out to keep this file within Claude Code's ~15,000-character
 `@`-import limit. Archives aren't always the strictly oldest material —
 the split point is "what's finished and stable" as much as "what's
@@ -35,26 +35,6 @@ paragraph.
 **Facebook ads — parked.** Replace campaign CSV downloads with Meta's Marketing API (free). Franchisees run their own ad accounts, so the agreed design is a "Connect Facebook" button on podHQ `/setup` (Facebook Login for Business, non-expiring token), not pasted keys. Needs Meta business verification + App Review on Carl's side first.
 
 **Also this session (podHQ, see its `ROADMAP_HISTORY.md` #68):** Kisi + PDK door entries cached monthly into `door_entries` (backfilled to each site's install date, Aylesbury Jan 2023), `/door-traffic` page, and an anon-callable `delete_member_cascade` locked down (`0104`). Step 2 there is turning door entries into `attendance` rows to replace GymFlow's CSV for door-connected gyms.
-
-## Early access at an opening-soon gym — 2026-12-08
-
-podHQ `0113` adds `members.early_access` (staff toggle on the podHQ member profile). `isBookingBlockedForMember()` in `src/lib/gym.ts` (tested) now gates `/api/bookings`, `/api/waitlist` and the Book page's "opens soon" card, so a flagged member can book/waitlist at a gym in `OPENING_SOON_GYMS` (first use: Sahir testing Croydon booking + doors). Purchases still use `paymentsBlockedForGym`. tsc/vitest (243) clean; not click-tested (no Croydon members yet), first real test is Sahir's.
-
-## Recovery Room waiver wording — 2026-12-12
-
-A sauna / infrared sauna / cold plunge / ice bath paragraph (drafted 2026-10-27 for Hove's Recovery Room, worded "where a facility includes" so it's harmless elsewhere) added to `waiver-terms.ts` (shown on the access waiver form) and clause 18 of `terms-and-conditions.ts`. Carl confirmed it's in line with the gym's insurance. No re-acceptance by existing members (no waiver versioning; the terms already say continued use = acceptance).
-
-## Unlock welcome screen + voice — 2026-12-12
-
-After a door really unlocks, a full-screen welcome (`unlock-welcome.tsx`: padlock animation, "Welcome, {first name}", "Have a good workout") plays a pre-recorded AI voice clip (chime removed same day, Carl disliked it) (`public/sounds/unlock-welcome.mp3`; device speech was too robotic), then moves on to the workout as before (auto after 4s, or tap). Sound is primed in the tap handler because the unlock request outlasts the browser's gesture window (`src/lib/unlock-sound.ts`, all failures silent). Wired into the Home card, Bookings and the two-door buttons (shown on the first door only). `.mp3` added to `proxy.ts`'s matcher exclusions so signed-out requests aren't redirected. `firstName()` in `src/lib/names.ts` (tested). Carl heard it on desktop; first live Hove unlock on his phone worked (after the PDK group fix). Two-door "Unlocked" note now clears after 5s (it stayed on screen after the splash).
-
-**2026-12-12 (later) — Hove PDK groups + Access flow.** Hove unlocks failed because its PDK has no "Booking Access" group (only Gym Access / Recovery Access); `api/unlock` now sends the room's `provider_config.accessGroup` to podHQ (podHq `0114`, its history #78). Access questionnaire "went round in circles": `/access` now skips to the first unfinished step, carries `?next=` back to Home/Bookings, and finishes with a full page load so the 30s client cache can't show "Complete Access" again (`src/lib/access-flow.ts`, tested). Not click-tested.
-
-## Signup lookup past 1000 users + refund window — 2026-12-13
-
-Signup's existing-account check and `/api/account/delete-request` used `listUsers({ perPage: 1000 })`, so they only saw the first 1000 users in the shared project. Now `findAuthUserIdByEmail()` (`src/lib/auth/find-auth-user.ts`, tested) calls podHq's `0116` RPC. podHq `0115` restores the 3-hour refund cut-off the UI already promised. vitest 257. Full audit: podHq history #80.
-
-**2026-12-13 (later) — unlock timings + waitlist cron.** `/api/unlock` stores per-step ms (incl. the phone's GPS time via the new shared `src/lib/unlock-location.ts`, and podHQ's PDK steps) in `pod_access_events.timings_ms` (podHq `0117`, its history #81). Waitlist expiry cron now every 5 minutes (Pro plan), skipping past slots.
 
 ## Pod Coach trial onboarding + track any workout + calisthenics — 2026-12-13
 
@@ -83,3 +63,8 @@ Carl's Health page showed ~7k steps against his Fitbit's ~20k. Causes found in o
 ## Shop navigation, Stripe return gym, Android 1.0.9 — 2026-12-17
 
 Carl at Croydon: no way back from Credit Packs, and back from Stripe landed on Aylesbury Berryfields. Cause: Android 1.0.9 never had `allowNavigation` synced (`cap sync` not re-run since 2026-10-13), so Checkout opens in Chrome with no session; cancel_url omitted the home gym, and the signed-out page defaulted to `GYM_NAMES[0]`. Fixes: cancel_urls always carry the gym; guests get "Choose your gym", remembered in a `guest_gym` cookie (`lib/guest-gym*.ts`); `ShopBackLink` at the top of buy-credits/buy-membership/gift-voucher, BottomNav on their signed-in versions (Shop highlighted). Android 1.0.9 (versionCode 10) synced, signed by Carl, submitted to Play. Verified locally signed out; signed-in pages not seen by me.
+
+## Rewards visit card — 2026-12-17
+
+Replaces the 12-14 points design (never deployed), after Carl's change of plan on 12-15: **every 10 visits adds a free session credit automatically, then the card starts again**; no points, streaks or challenge payouts (challenges stay leaderboard-only). A visit is a London day with a successful unlock (pod or recovery), counted from 2026-12-15. Cron `/api/rewards/award` (every 10 min, CRON_SECRET, 3-day lookback) writes `points_ledger` visit rows, then calls podHq's `grant_visit_rewards` RPC (`0120` + `0124`, both applied live), which adds a `visit_reward` pod credit per 10 visits under a per-member lock, plus a push. The credit is a normal pod credit (Carl: same rules as a bought one, so PAYG members can use it at any gym; `create_booking` untouched). Staff logins, `rewards_excluded` members and opted-out gyms don't collect visits. Stamp card on Home and `/rewards` (`lib/rewards/visit-card.ts`, tested). Verified locally: page + Home card for member 166, staff account (149) correctly shows "not available" and no Home card. vitest 321. **Not verified:** a real cron run, visits appearing, a free credit + push at visit 10.
+

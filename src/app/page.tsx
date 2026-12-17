@@ -27,6 +27,8 @@ import { computeHabitStreak } from "@/lib/coach/habit-streak";
 import { computeHabitFollowThrough } from "@/lib/coach/habit-follow-through";
 import { UsersIcon, IdCardIcon, CalendarIcon } from "@/components/icons";
 import { CommunityCard } from "@/components/community-card";
+import { RewardsCard } from "@/components/rewards-card";
+import { getRewardsSummary } from "@/lib/rewards/rewards-summary";
 import { getCommunitySummary } from "@/lib/community";
 
 export default async function HomePage() {
@@ -44,12 +46,13 @@ export default async function HomePage() {
     return <NoMemberProfile />;
   }
 
-  const [credits, membership, upcomingBooking, resources, communitySummary] = await Promise.all([
+  const [credits, membership, upcomingBooking, resources, communitySummary, rewardsSummary] = await Promise.all([
     getTotalCreditBalance(member.id),
     getActiveMembership(member.id),
     getNextUpcomingBooking(member.id),
     getPodResourcesForGym(member.gym),
     getCommunitySummary(member.id, member.gym, member.leaderboard_opt_in),
+    getRewardsSummary(member),
   ]);
 
   // A cross-gym booking's resource isn't in the home gym's list — looked
@@ -138,6 +141,8 @@ export default async function HomePage() {
           </div>
 
           <CommunityCard id="tour-leaderboard" summary={communitySummary} />
+
+          {rewardsSummary.status === "active" && <RewardsCard card={rewardsSummary.card} />}
 
           <Link
             id="tour-find-professional"
