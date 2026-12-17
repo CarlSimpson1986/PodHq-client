@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { Inter } from "next/font/google";
 import { RegisterServiceWorker } from "@/components/register-service-worker";
 import { NativePushListener } from "@/components/native-push-listener";
+import { NativeLinkHandler } from "@/components/native-link-handler";
 import "./globals.css";
 
 const inter = Inter({
@@ -62,6 +63,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <RegisterServiceWorker />
         <NativePushListener />
+        <NativeLinkHandler />
         {children}
       </body>
     </html>

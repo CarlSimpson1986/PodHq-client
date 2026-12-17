@@ -59,7 +59,18 @@ const TREND_FETCH_DAYS = MONTHLY_WINDOW_DAYS + 5;
 // Renders the main app's BottomNav, not MemberBottomNav — same fix as
 // /leaderboard, same day: a universal, not Coach-specific, page landing
 // on the Coach-area's 4-tab nav read as an unexpected context switch.
-export default async function HealthPage() {
+// Shown after the Fitbit / Google Health sign-in sends the member back
+// (?fitbit=..., set by /api/wearables/fitbit/callback, 2026-12-17).
+const FITBIT_RESULT: Record<string, { text: string; good: boolean }> = {
+  connected: { text: "Fitbit connected. Your steps will appear shortly.", good: true },
+  declined: { text: "Fitbit wasn't connected because access wasn't allowed.", good: false },
+  failed: { text: "Fitbit didn't connect. Please try again.", good: false },
+  expired: { text: "That Fitbit sign-in expired. Please try again.", good: false },
+};
+
+export default async function HealthPage({ searchParams }: { searchParams: Promise<{ fitbit?: string }> }) {
+  const { fitbit } = await searchParams;
+  const fitbitResult = fitbit ? FITBIT_RESULT[fitbit] : undefined;
   const session = await createSessionClient();
   const {
     data: { user },
@@ -111,6 +122,11 @@ export default async function HealthPage() {
       <PageHero title="Health" subtitle="Your recovery data, connected" />
       <div className="flex-1 space-y-6 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md space-y-6">
+          {fitbitResult && (
+            <p role="status" className={`card-light p-4 text-sm font-medium ${fitbitResult.good ? "" : "text-danger"}`}>
+              {fitbitResult.text}
+            </p>
+          )}
           <section>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Recovery</p>
             <RecoveryStatusCard status={recoveryStatus} />

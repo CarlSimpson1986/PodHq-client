@@ -13,7 +13,9 @@ import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 // Someone feeding a victim a callback link with their own code and state
 // only ever links to their own member, which gains them nothing.
 
-const STATE_TTL_MS = 10 * 60 * 1000;
+// 30 minutes (was 10 until 2026-12-17): signing in to Google on a phone,
+// sometimes with a password reset or 2-step check, can take a while.
+const STATE_TTL_MS = 30 * 60 * 1000;
 
 function signingKey(): Buffer {
   const secret = process.env.GOOGLE_HEALTH_CLIENT_SECRET;
@@ -27,22 +29,44 @@ function sign(payload: string): string {
   return createHmac("sha256", signingKey()).update(payload).digest("base64url");
 }
 
-export function createOAuthState(memberId: number, now: number = Date.now()): string {
-  const payload = `${memberId}.${now + STATE_TTL_MS}.${randomBytes(8).toString("hex")}`;
+// Where the sign-in started: "app" (the Android/iPhone app, which opens
+// Google in an in-app browser panel and wants to be sent back with a
+// myfitpod:// link) or "web" (a normal browser, 2026-12-17).
+export type OAuthClient = "app" | "web";
+
+export function createOAuthState(memberId: number, client: OAuthClient = "web", now: number = Date.now()): string {
+  const payload = `${memberId}.${now + STATE_TTL_MS}.${randomBytes(8).toString("hex")}.${client}`;
   return `${payload}.${sign(payload)}`;
 }
 
-/** The member id the state was made for, or null if forged, garbled or expired. */
-export function verifyOAuthState(state: string, now: number = Date.now()): number | null {
+export type OAuthStateProblem = "missing" | "malformed" | "bad_signature" | "expired";
+
+/** Why a state was refused, for the logs (never logs the state itself). Null if it's fine. */
+export function oauthStateProblem(state: string, now: number = Date.now()): OAuthStateProblem | null {
+  if (!state) return "missing";
   const parts = state.split(".");
-  if (parts.length !== 4) return null;
-  const [memberIdText, expiresText, nonce, signature] = parts;
-  const payload = `${memberIdText}.${expiresText}.${nonce}`;
+  if (parts.length !== 5) return "malformed";
+  const [memberIdText, expiresText, nonce, client, signature] = parts;
+  const payload = `${memberIdText}.${expiresText}.${nonce}.${client}`;
   const expected = Buffer.from(sign(payload));
   const given = Buffer.from(signature);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return "bad_signature";
   const memberId = Number(memberIdText);
   const expires = Number(expiresText);
-  if (!Number.isInteger(memberId) || memberId <= 0 || !Number.isFinite(expires) || now > expires) return null;
-  return memberId;
+  if (!Number.isInteger(memberId) || memberId <= 0 || !Number.isFinite(expires)) return "malformed";
+  if (client !== "app" && client !== "web") return "malformed";
+  if (now > expires) return "expired";
+  return null;
+}
+
+export interface VerifiedOAuthState {
+  memberId: number;
+  client: OAuthClient;
+}
+
+/** Who the state was made for and where they started, or null if forged, garbled or expired. */
+export function verifyOAuthState(state: string, now: number = Date.now()): VerifiedOAuthState | null {
+  if (oauthStateProblem(state, now) !== null) return null;
+  const parts = state.split(".");
+  return { memberId: Number(parts[0]), client: parts[3] as OAuthClient };
 }

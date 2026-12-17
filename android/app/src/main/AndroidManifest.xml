@@ -23,6 +23,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- myfitpod:// links bring the member back into the app, e.g.
+                 after signing in to Google for Fitbit (2026-12-17). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="myfitpod" />
+            </intent-filter>
+
         </activity>
 
         <provider

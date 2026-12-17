@@ -14,6 +14,7 @@ import {
   syncHealthConnect,
 } from "@/lib/wearables/health-connect-client";
 import type { WearableProvider } from "@/lib/data/wearables";
+import { FITBIT_CONNECT_PATH, startFitbitConnect } from "@/lib/wearables/fitbit-connect-client";
 import {
   PRIORITY_STEP,
   brandById,
@@ -29,7 +30,6 @@ const NOOP_SUBSCRIBE = () => () => {};
 // The watch brand the member picked, kept on this phone only (2026-12-15)
 // so the Health tab can re-check that its app is still sharing steps.
 const BRAND_STORAGE_KEY = "mfp.wearableBrand";
-const FITBIT_CONNECT_PATH = "/api/wearables/fitbit/connect";
 
 // Friendly names for the step sources Health Connect reports.
 const SOURCE_LABELS: Record<string, string> = {
@@ -219,9 +219,13 @@ export function WearableConnectionCard({
   function chooseBrand(brand: WearableBrandOption) {
     // Fitbit / Pixel Watch connect straight to Google Health's own API
     // (2026-12-15): exact daily totals with no Health Connect setup. The
-    // sign-in opens in the browser and the callback page sends them back.
+    // sign-in opens in an in-app browser panel and the callback sends
+    // them back into the app (2026-12-17, fitbit-connect-client.ts).
     if (brand.id === "google_health") {
-      window.location.assign(FITBIT_CONNECT_PATH);
+      setError(null);
+      void startFitbitConnect().then((message) => {
+        if (message) setError(message);
+      });
       return;
     }
     setChosenBrand(brand);
@@ -363,7 +367,18 @@ export function WearableConnectionCard({
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           {!onDeviceHealthAvailable || !platform ? (
             <>
-              <a href={FITBIT_CONNECT_PATH} className={`${buttonClass} mt-4 block`}>
+              <a
+                href={FITBIT_CONNECT_PATH}
+                onClick={(event) => {
+                  // In the phone app, open Google's sign-in in the in-app panel instead.
+                  event.preventDefault();
+                  setError(null);
+                  void startFitbitConnect().then((message) => {
+                    if (message) setError(message);
+                  });
+                }}
+                className={`${buttonClass} mt-4 block`}
+              >
                 Connect Fitbit or Pixel Watch
               </a>
               <p className="mt-3 text-sm text-card-light-muted">

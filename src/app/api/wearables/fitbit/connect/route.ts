@@ -14,7 +14,10 @@ export async function GET(request: NextRequest) {
     data: { user },
   } = await session.auth.getUser();
 
+  const fromApp = request.nextUrl.searchParams.get("app") === "1";
+
   if (!user) {
+    if (fromApp) return NextResponse.json({ status: "error", message: "Please sign in again." }, { status: 401 });
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
@@ -25,11 +28,20 @@ export async function GET(request: NextRequest) {
 
   const member = await getMemberByAuthUserId(user.id);
   if (!member) {
+    if (fromApp) return NextResponse.json({ status: "error", message: "No member profile on this account." }, { status: 404 });
     return NextResponse.redirect(new URL("/health", request.url));
   }
 
   // Signed state naming this member (src/lib/wearables/oauth-state.ts),
-  // not a cookie: in the Android app Google's sign-in opens in Chrome,
-  // which has neither the app's session nor its cookies (2026-12-15).
-  return NextResponse.redirect(buildAuthorizationUrl(createOAuthState(member.id)));
+  // not a cookie: in the phone app Google's sign-in opens in a separate
+  // browser panel, which has neither the app's session nor its cookies.
+  //
+  // The phone app (?app=1, 2026-12-17) fetches the address and opens it
+  // in an in-app browser panel itself (@capacitor/browser), the standard
+  // way for apps; Google blocks sign-in inside the app's own web view.
+  // The callback then sends the member back into the app.
+  if (fromApp) {
+    return NextResponse.json({ status: "ok", url: buildAuthorizationUrl(createOAuthState(member.id, "app")) });
+  }
+  return NextResponse.redirect(buildAuthorizationUrl(createOAuthState(member.id, "web")));
 }

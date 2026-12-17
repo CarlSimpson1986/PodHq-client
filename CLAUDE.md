@@ -19,8 +19,8 @@ working across both apps in the same session.
   `0010_create_booking_function.sql`), not duplicated here
 - Kisi API for physical door unlock
 - Deployed on Vercel, Git-connected auto-deploy on push to `main`
-  (confirmed live 2026-08-23 at `podhq-client.vercel.app` — this line
-  previously said "not yet deployed", which had gone stale)
+  (live at `www.myfitpod.app`; the old `podhq-client.vercel.app`
+  address no longer exists, DEPLOYMENT_NOT_FOUND as of 2026-12-17)
 
 ## Deployment — `SECRET_ENCRYPTION_KEY` parity (real incident, twice)
 - podHq and podhq-client are **separate Vercel projects with separate env
