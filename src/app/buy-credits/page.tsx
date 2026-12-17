@@ -1,18 +1,16 @@
-import Link from "next/link";
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId, getActiveMembership } from "@/lib/data/member";
 import { getCreditPackages, getClaimedOneTimeItemIds } from "@/lib/data/catalog";
-import { GYM_NAMES } from "@/lib/gym";
+import { isGymName } from "@/lib/guest-gym";
 import { BuyCreditsList } from "@/components/buy-credits-list";
 import { GuestGymPicker } from "@/components/guest-gym-picker";
 import { PageHero } from "@/components/page-hero";
 import { HomeIcon } from "@/components/icons";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { RedeemVoucherForm } from "@/components/redeem-voucher-form";
-
-function isGymName(value: string): value is (typeof GYM_NAMES)[number] {
-  return (GYM_NAMES as readonly string[]).includes(value);
-}
+import { ShopBackLink } from "@/components/shop-back-link";
+import { BottomNav } from "@/components/bottom-nav";
+import { resolveGuestGym } from "@/lib/guest-gym-server";
 
 export default async function BuyCreditsPage({ searchParams }: { searchParams: Promise<{ gym?: string }> }) {
   const session = await createSessionClient();
@@ -26,15 +24,18 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
   // auth gate regardless. No voucher redemption here: that's account-based.
   if (!user) {
     const params = await searchParams;
-    const gym = params.gym && isGymName(params.gym) ? params.gym : GYM_NAMES[0];
-    const creditPackages = await getCreditPackages(gym);
+    const gym = await resolveGuestGym(params.gym);
+    const creditPackages = gym ? await getCreditPackages(gym) : [];
     return (
       <main className="flex min-h-full flex-1 flex-col">
         <PageHero title="Credit packs" subtitle="Top up to book pod sessions." />
-        <div className="flex-1 px-6 pb-10 pt-8">
+        <div className="flex-1 space-y-3 px-6 pb-10 pt-4">
+          <ShopBackLink />
           <div className="mx-auto w-full max-w-md card-light space-y-4 p-6">
             <GuestGymPicker gym={gym} />
-            {creditPackages.length === 0 ? (
+            {gym === null ? (
+              <p className="text-sm text-card-light-muted">Choose your gym to see its credit packs.</p>
+            ) : creditPackages.length === 0 ? (
               <p className="text-sm text-card-light-muted">No credit packs are available at {gym} yet.</p>
             ) : (
               <BuyCreditsList
@@ -43,10 +44,6 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
                 guest
               />
             )}
-            {/* The native shell has no back button. */}
-            <Link href="/shop" className="inline-block text-sm text-card-light-muted hover:text-card-light-foreground">
-              Back to shop
-            </Link>
           </div>
         </div>
       </main>
@@ -83,7 +80,7 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
   const isSubscriber = !member.founding_member && membership !== null;
 
   return (
-    <main className="flex min-h-full flex-1 flex-col">
+    <main className="flex min-h-full flex-1 flex-col pb-20">
       <PageHero
         title={gym === member.gym ? "Buy credits" : `Buy credits — ${gym}`}
         subtitle={
@@ -94,7 +91,8 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
         icon={HomeIcon}
         iconHref="/"
       />
-      <div className="flex-1 px-6 pb-10 pt-8">
+      <div className="flex-1 space-y-3 px-6 pb-10 pt-4">
+        <ShopBackLink />
         <div className="mx-auto w-full max-w-md space-y-4">
           <div className="card-light p-6">
             <BuyCreditsList
@@ -109,6 +107,7 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
           </div>
         </div>
       </div>
+      <BottomNav />
     </main>
   );
 }

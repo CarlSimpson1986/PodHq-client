@@ -147,7 +147,10 @@ export async function POST(request: NextRequest) {
           : {}),
       },
       success_url: `${origin}${bookRedirect}${bookRedirect.includes("?") ? "&" : "?"}purchase=success`,
-      cancel_url: `${origin}/buy-credits?purchase=cancelled${gym !== member.gym ? `&gym=${encodeURIComponent(gym)}` : ""}`,
+      // Always name the gym (2026-12-17): on Android, Checkout opens in Chrome,
+      // which has no session, so a gym-less return URL showed a signed-out
+      // page on the first gym in the list (Aylesbury Berryfields).
+      cancel_url: `${origin}/buy-credits?purchase=cancelled&gym=${encodeURIComponent(gym)}`,
     },
     stripeOptions
   );

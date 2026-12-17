@@ -1,6 +1,8 @@
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId } from "@/lib/data/member";
 import { PageHero } from "@/components/page-hero";
+import { ShopBackLink } from "@/components/shop-back-link";
+import { BottomNav } from "@/components/bottom-nav";
 import { HomeIcon } from "@/components/icons";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { BuyVoucherForm } from "@/components/buy-voucher-form";
@@ -18,7 +20,8 @@ export default async function GiftVoucherPage() {
     return (
       <main className="flex min-h-full flex-1 flex-col">
         <PageHero title="Gift Voucher" subtitle="Give the gift of wellness." />
-        <div className="flex-1 px-6 pb-10 pt-8">
+        <div className="flex-1 space-y-3 px-6 pb-10 pt-4">
+          <ShopBackLink />
           <div className="mx-auto w-full max-w-md card-light p-6">
             <BuyVoucherForm guest />
           </div>
@@ -33,13 +36,15 @@ export default async function GiftVoucherPage() {
   }
 
   return (
-    <main className="flex min-h-full flex-1 flex-col">
+    <main className="flex min-h-full flex-1 flex-col pb-20">
       <PageHero title="Gift Voucher" subtitle="Give the gift of wellness." icon={HomeIcon} iconHref="/" />
-      <div className="flex-1 px-6 pb-10 pt-8">
+      <div className="flex-1 space-y-3 px-6 pb-10 pt-4">
+        <ShopBackLink />
         <div className="mx-auto w-full max-w-md card-light p-6">
           <BuyVoucherForm />
         </div>
       </div>
+      <BottomNav />
     </main>
   );
 }

@@ -149,7 +149,8 @@ export async function POST(request: NextRequest) {
         },
       },
       success_url: `${origin}/book?membership=success`,
-      cancel_url: `${origin}/buy-membership?membership=cancelled`,
+      // Gym named for the same reason as /api/checkout (2026-12-17).
+      cancel_url: `${origin}/buy-membership?membership=cancelled&gym=${encodeURIComponent(member.gym)}`,
     },
     stripeOptions
   );

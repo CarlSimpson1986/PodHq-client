@@ -20,15 +20,17 @@ const NAV_ITEMS = [
 // the whole premium tier/trial, not just the AI Coach chat feature, and
 // "Premium" matches the existing "10 Day Premium Trial" copy in
 // trial-banner.tsx). Not shown on
-// the auth pages (login/signup/forgot-password), the buy-credits/
-// buy-membership/gift-voucher sub-pages reached *through* Shop (those keep
-// a "Back"-style link instead), or anywhere under /coach — the whole
+// the auth pages (login/signup/forgot-password), or anywhere under /coach — the whole
 // Coach section has its own nested nav bar (CoachBottomNav, see
 // coach-bottom-nav.tsx) rather than this one, since it grew enough
 // content (dashboard, profile, workout, nutrition) that Carl asked for it
 // to feel like its own app-within-the-app, not more sections on one page.
 // /coach-onboarding and /workout/[bookingId] still use neither bar —
 // deliberately focused, no-nav-chrome flows.
+// Pages reached through Shop: they show this bar too (2026-12-17) with
+// Shop highlighted, plus a ShopBackLink at the top.
+const SHOP_SUB_PAGES = ["/buy-credits", "/buy-membership", "/gift-voucher"];
+
 export function BottomNav() {
   const pathname = usePathname();
 
@@ -36,7 +38,7 @@ export function BottomNav() {
     <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-card-border bg-card">
       <div className="mx-auto flex w-full max-w-md items-center justify-around">
         {NAV_ITEMS.map((item) => {
-          const active = pathname === item.href;
+          const active = pathname === item.href || (item.href === "/shop" && SHOP_SUB_PAGES.includes(pathname));
           return (
             <Link
               key={item.href}
