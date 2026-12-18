@@ -72,3 +72,7 @@ Replaces the 12-14 points design (never deployed), after Carl's change of plan o
 
 Carl's Fitbit connect still failed ("page does not exist", then "That link has expired"), and neither of his accounts had any wearable connection stored. The in-app flow threw the member out to full Chrome with no way back. Rebuilt the standard way: `@capacitor/browser` opens Google's sign-in in an in-app panel (Custom Tab / Safari view), `/api/wearables/fitbit/connect?app=1` returns the address as JSON, the signed state now records `app`/`web` and lasts 30 min (`oauth-state.ts`, tested), and the callback sends app sign-ins back with `myfitpod://health?fitbit=...` (auto + "Return to My Fit Pod" button), handled by `NativeLinkHandler` (`@capacitor/app`, root layout; `lib/native-links.ts`, tested). Scheme registered in `AndroidManifest.xml` and `Info.plist`. Health page shows the result. Refused callbacks now log which check failed. Installs without the new plugins (1.0.9 and older) fall back to the old flow. Android 1.1.0 (versionCode 11), `cap sync` run, debug build compiles. Note: `podhq-client.vercel.app` is gone (DEPLOYMENT_NOT_FOUND); live is `www.myfitpod.app`. **Not verified:** the flow on a real phone (needs 1.1.0 installed), iOS build.
 
+
+## Sign-out is per device — 2026-12-18
+
+Logout used Supabase's default global scope, which also signed the account out of podHQ and every other device. Now `scope: "local"` (same fix in podHq). tsc clean; not click-tested.
