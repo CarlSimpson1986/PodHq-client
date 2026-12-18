@@ -7,9 +7,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 // path (0084_gym_stripe_standalone.sql). Confirmed safe with Carl,
 // 2026-09-04: a standalone gym's own Stripe account replaces GymFlow's
 // role for that revenue entirely — there is no overlapping GymFlow feed
-// to double-count against, unlike a franchisee gym still on Connect/the
-// shared platform, which stays GymFlow-only and must never get a row
-// written here.
+// to double-count against. Same for an app-only gym on Connect
+// (APP_ONLY_GYMS, 2026-12-18: Croydon). Any other franchisee gym stays
+// GymFlow-only and must never get a row written here.
 //
 // Called only from within the same `if (!error)` "was this insert
 // actually fresh, not a retried webhook delivery" gates the caller

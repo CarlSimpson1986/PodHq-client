@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptSecret } from "@/lib/crypto/secret-encryption";
 import { getStripeClient } from "@/lib/stripe";
-import { isOpeningSoon } from "@/lib/gym";
+import { isAppOnlyGym, isOpeningSoon } from "@/lib/gym";
 
 // Cross-app read, same pattern as src/lib/data/resend-config.ts —
 // podHq owns the admin UI that writes gym_stripe_config (see its /setup
@@ -74,6 +74,14 @@ export async function gymHasOwnStripe(gym: string): Promise<boolean> {
     .maybeSingle();
   if (error) throw error;
   return Boolean(data?.api_key_encrypted || (data?.onboarding_complete && data.stripe_account_id));
+}
+
+/** The app-only gym behind a Stripe Connect account, or null if GymFlow reports that gym's sales. */
+export async function getAppOnlyGymForStripeAccount(accountId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.from("gym_stripe_config").select("gym").eq("stripe_account_id", accountId);
+  if (error) throw error;
+  return (data ?? []).map((row: { gym: string }) => row.gym).find(isAppOnlyGym) ?? null;
 }
 
 /** An opening-soon gym can only take pre-sale payments once its own Stripe is connected. */

@@ -6,6 +6,7 @@ import { decryptSecret } from "@/lib/crypto/secret-encryption";
 import { getActiveMembership, networkCreditType } from "@/lib/data/member";
 import { getCreditPackageById } from "@/lib/data/catalog";
 import { recordStripeRevenue } from "@/lib/data/record-revenue";
+import { getAppOnlyGymForStripeAccount } from "@/lib/data/stripe-config";
 import { markFirstPurchase } from "@/lib/leads/brevo-lead";
 import { notifyFireAndForget } from "@/lib/notifications/core";
 import { resolveMemberContact } from "@/lib/notifications/resolve-member-contact";
@@ -55,7 +56,9 @@ export async function POST(request: NextRequest) {
   // belongs to, read straight from the row whose secret matched. Used to
   // attribute Revenue rows correctly (see record-revenue.ts) rather than
   // guessing from member.gym, which can be wrong for a cross-gym purchase.
-  let standaloneGym: string | null = null;
+  // Also set below for an app-only gym on Stripe Connect. Null means
+  // GymFlow reports this gym's sales, so nothing is written to Revenue.
+  let revenueGym: string | null = null;
 
   if (webhookSecret) {
     try {
@@ -83,7 +86,7 @@ export async function POST(request: NextRequest) {
           const candidateSecret = decryptSecret(config.webhook_secret_encrypted!);
           event = platformStripe.webhooks.constructEvent(rawBody, signature, candidateSecret);
           standaloneClient = new Stripe(decryptSecret(config.api_key_encrypted!));
-          standaloneGym = config.gym;
+          revenueGym = config.gym;
           break;
         } catch {
           // not this gym's secret — try the next one
@@ -108,6 +111,18 @@ export async function POST(request: NextRequest) {
   const stripe = standaloneClient ?? platformStripe;
   const connectRequestOptions: Stripe.RequestOptions | undefined =
     !standaloneClient && event.account ? { stripeAccount: event.account } : undefined;
+
+  // App-only gyms (Croydon) sell only through the app, so their Connect
+  // sales go into Revenue too. livemode: test payments never count as money.
+  // Runs before any insert, so a failed lookup is safely retried by Stripe.
+  if (!standaloneClient && event.account && event.livemode) {
+    try {
+      revenueGym = await getAppOnlyGymForStripeAccount(event.account);
+    } catch (err) {
+      console.error("[stripe-webhook] gym lookup failed", { error: err instanceof Error ? err.message : err });
+      return NextResponse.json({ status: "error", message: "Could not resolve gym." }, { status: 500 });
+    }
+  }
 
   if (event.type === "checkout.session.completed") {
     const checkoutSession = event.data.object as Stripe.Checkout.Session;
@@ -154,9 +169,9 @@ export async function POST(request: NextRequest) {
         const purchaser = await resolveMemberContact(purchaserMemberId);
         if (purchaser) {
           await markFirstPurchase(purchaserMemberId, purchaser.email);
-          if (standaloneGym) {
+          if (revenueGym) {
             await recordStripeRevenue(
-              standaloneGym,
+              revenueGym,
               `Gift Voucher — £${amountGBP.toFixed(2)}`,
               amountGBP,
               "CREDIT_PACK",
@@ -245,11 +260,11 @@ export async function POST(request: NextRequest) {
       const contact = await resolveMemberContact(memberId);
       if (contact) {
         await markFirstPurchase(memberId, contact.email);
-        if (standaloneGym) {
+        if (revenueGym) {
           const packageId = checkoutSession.metadata?.packageId;
-          const pkg = packageId ? await getCreditPackageById(standaloneGym, packageId) : null;
+          const pkg = packageId ? await getCreditPackageById(revenueGym, packageId) : null;
           await recordStripeRevenue(
-            standaloneGym,
+            revenueGym,
             pkg ? `${pkg.name} — ${pkg.label}` : (packageId ?? "Credit pack"),
             (checkoutSession.amount_total ?? 0) / 100,
             "CREDIT_PACK",
@@ -329,11 +344,11 @@ export async function POST(request: NextRequest) {
         const contact = await resolveMemberContact(memberId);
         if (contact) {
           await markFirstPurchase(memberId, contact.email);
-          if (standaloneGym) {
+          if (revenueGym) {
             const packageId = paymentIntent.metadata?.packageId;
-            const pkg = packageId ? await getCreditPackageById(standaloneGym, packageId) : null;
+            const pkg = packageId ? await getCreditPackageById(revenueGym, packageId) : null;
             await recordStripeRevenue(
-              standaloneGym,
+              revenueGym,
               pkg ? `${pkg.name} — ${pkg.label}` : (packageId ?? "Credit pack"),
               paymentIntent.amount / 100,
               "CREDIT_PACK",
@@ -548,12 +563,12 @@ export async function POST(request: NextRequest) {
       // every real charge counts as revenue, first payment or renewal
       // alike, not just the ones that also happen to trigger an email
       // below.
-      if (!error && standaloneGym) {
+      if (!error && revenueGym) {
         const revenueContact = await resolveMemberContact(memberId);
         if (revenueContact) {
           const tierName = subscription.metadata?.tier_name ?? "Membership";
           await recordStripeRevenue(
-            standaloneGym,
+            revenueGym,
             tierName,
             (invoice.amount_paid ?? 0) / 100,
             "MEMBERSHIP",

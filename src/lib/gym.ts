@@ -35,6 +35,17 @@ export function isOpeningSoon(gym: string): boolean {
   return (OPENING_SOON_GYMS as readonly string[]).includes(gym);
 }
 
+// Gyms with no GymFlow feed: every sale goes through the app, so the
+// Stripe webhook writes them to Revenue. NEVER add a gym whose sales
+// GymFlow also reports, or they'd be counted twice. Must match
+// APP_ONLY_GYMS in podHq's src/lib/data/types.ts. (Hove isn't listed: its
+// own Stripe key already marks it as app-fed.)
+export const APP_ONLY_GYMS: readonly GymName[] = ["Croydon"];
+
+export function isAppOnlyGym(gym: string): boolean {
+  return (APP_ONLY_GYMS as readonly string[]).includes(gym);
+}
+
 // Booking/waitlist gate: an opening-soon gym is closed to bookings
 // unless staff gave this member early access in podHq (0113). Only
 // booking uses this; purchases keep their own Stripe check.
