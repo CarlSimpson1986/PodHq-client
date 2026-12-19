@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Inter } from "next/font/google";
 import { RegisterServiceWorker } from "@/components/register-service-worker";
 import { NativePushListener } from "@/components/native-push-listener";
 import { NativeLinkHandler } from "@/components/native-link-handler";
+import { AppLockGate } from "@/components/app-lock-gate";
+import { APP_LOCK_COOKIE, hasSessionCookie } from "@/lib/app-lock/state";
 import "./globals.css";
 
 const inter = Inter({
@@ -53,14 +55,19 @@ export async function generateViewport(): Promise<Viewport> {
 // CSP and the page never hydrates (podHq hit this exact failure live).
 export const dynamic = "force-dynamic";
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const cookieStore = await cookies();
+  const appLocked =
+    cookieStore.has(APP_LOCK_COOKIE) && hasSessionCookie(cookieStore.getAll().map((cookie) => cookie.name));
+
   return (
     <html lang="en-GB" className={`${inter.variable} h-full antialiased dark`}>
       <body className="min-h-full flex flex-col bg-background text-foreground">
+        {appLocked && <AppLockGate />}
         <RegisterServiceWorker />
         <NativePushListener />
         <NativeLinkHandler />

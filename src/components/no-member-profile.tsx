@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { signOutOnThisDevice } from "@/lib/sign-out-client";
 
 // Shown when a signed-in Supabase Auth session has no matching `members`
 // row — most commonly an email that already exists elsewhere in this
@@ -24,14 +25,7 @@ export function NoMemberProfile() {
   async function logout() {
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      if ("caches" in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.filter((key) => key.startsWith("podhq-client-")).map((key) => caches.delete(key)));
-      }
-      // window.location, not router.push — see profile-view.tsx's logout
-      // for why (clears Next's in-memory Client Cache, staleTimes.dynamic).
-      window.location.href = "/login";
+      await signOutOnThisDevice();
     } catch {
       setLoggingOut(false);
     }

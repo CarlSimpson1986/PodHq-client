@@ -41,6 +41,10 @@
 	     background. -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>My Fit Pod uses your location to confirm you're at the gym before unlocking the door.</string>
+	<!-- App lock (2026-12-19). Without this, iOS closes the app the moment
+	     it asks for Face ID. -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>My Fit Pod uses Face ID to unlock the app when you turn on app lock.</string>
 	<!-- Found 2026-09-09, same audit as the Android camera gap: the
 	     Nutrition tab's barcode scanner (html5-qrcode) calls
 	     navigator.mediaDevices.getUserMedia({video: ...}) — WKWebView

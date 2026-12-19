@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId, getActiveMembership, isAccessComplete } from "@/lib/data/member";
 import { ProfileView } from "@/components/profile-view";
 import { NoMemberProfile } from "@/components/no-member-profile";
+import { APP_LOCK_COOKIE } from "@/lib/app-lock/state";
 
 export default async function ProfilePage() {
   const session = await createSessionClient();
@@ -37,6 +39,7 @@ export default async function ProfilePage() {
       waiverSignedAt={member.waiver_signed_at}
       membership={membership}
       accessComplete={isAccessComplete(member)}
+      appLockEnabled={(await cookies()).has(APP_LOCK_COOKIE)}
     />
   );
 }

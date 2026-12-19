@@ -5,6 +5,8 @@ import Link from "next/link";
 import type { Membership } from "@/lib/data/member";
 import { BottomNav } from "@/components/bottom-nav";
 import { PodAssistBubble } from "@/components/pod-assist-bubble";
+import { AppLockCard } from "@/components/app-lock-card";
+import { signOutOnThisDevice } from "@/lib/sign-out-client";
 import {
   CoinIcon,
   IdCardIcon,
@@ -102,6 +104,7 @@ export function ProfileView({
   waiverSignedAt,
   membership,
   accessComplete,
+  appLockEnabled,
 }: {
   memberName: string;
   email: string | null;
@@ -117,6 +120,7 @@ export function ProfileView({
   waiverSignedAt: string | null;
   membership: Membership | null;
   accessComplete: boolean;
+  appLockEnabled: boolean;
 }) {
   const [membershipState, setMembershipState] = useState(membership);
   const [cancelling, setCancelling] = useState(false);
@@ -176,21 +180,7 @@ export function ProfileView({
   async function logout() {
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      // Belt-and-suspenders alongside the service worker's own allowlist
-      // (see public/sw.js) — clears any page HTML the SW cached under an
-      // older version, so a shared device doesn't risk serving the next
-      // person who logs in a cached copy of this member's profile/bookings.
-      if ("caches" in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.filter((key) => key.startsWith("podhq-client-")).map((key) => caches.delete(key)));
-      }
-      // window.location, not router.push — a full reload is what actually
-      // clears Next's in-memory Client Cache (staleTimes.dynamic, see
-      // next.config.ts). router.push alone would leave this member's
-      // cached Dashboard/Training/Nutrition pages sitting in memory for
-      // the next person to log in on this device to briefly see.
-      window.location.href = "/login";
+      await signOutOnThisDevice();
     } catch {
       setLoggingOut(false);
     }
@@ -351,6 +341,8 @@ export function ProfileView({
               </button>
             </div>
           </section>
+
+          <AppLockCard initialEnabled={appLockEnabled} />
 
           <button
             onClick={logout}
