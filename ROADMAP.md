@@ -21,8 +21,7 @@ all split out to keep this file within Claude Code's ~15,000-character
 `@`-import limit. Archives aren't always the strictly oldest material —
 the split point is "what's finished and stable" as much as "what's
 oldest" (see each archive's own header note for examples).
-Reference-only, not auto-loaded by CLAUDE.md; check them for full build
-history, or `git log` on this file for exact split points. Active
+Reference-only, not auto-loaded. Active
 content here starts at "Planned (not built): Wellhub" (2026-09-25). If
 this file grows too large again, split it the same way: move the most
 clearly finished section into `ROADMAP-ARCHIVE-83.md`, update this
@@ -78,4 +77,4 @@ Google hasn't verified the app, so its sign-in page shows a warning. Carl: hide 
 
 ## Update banner + Android update push, Android 1.3.0 — 2026-12-19
 
-Home's `AppUpdateBanner` (apps only): iPhone compares with Apple's public listing; Android 1.3.0+ asks Google Play (`@capawesome/capacitor-app-update`); older Android compares with the last version announced in podHQ Admin. Push: Admin queues `app_update_notices` (`0126`), cron `/api/notifications/app-update` sends once per version, Android only. **iPhone has no push** (needs APNs, Firebase, a new build). Bump iOS `MARKETING_VERSION` (still 1.0) next build. **Not verified:** on a phone; a real send.
+Home's `AppUpdateBanner` (apps only): iPhone compares with Apple's public listing; Android 1.3.0+ asks Google Play (`@capawesome/capacitor-app-update`); older Android compares with the last version announced in podHQ Admin. Push: Admin queues `app_update_notices` (`0126`), cron `/api/notifications/app-update` sends once per version, Android only. **iPhone has no push** (needs APNs, Firebase, a new build). Bump iOS `MARKETING_VERSION` (still 1.0) next build. **Not verified:** on a phone; a real send. Codemagic `android-play` uploads a draft to Play; not run yet.

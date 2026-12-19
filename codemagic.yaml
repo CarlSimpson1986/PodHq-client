@@ -39,3 +39,45 @@ workflows:
         auth: integration
         submit_to_testflight: true
         submit_to_app_store: false
+
+  # Builds, signs and uploads Android to Google Play as a DRAFT production
+  # release: nothing reaches members until it's released in Play Console.
+  # Started by hand. Bump versionCode and versionName in
+  # android/app/build.gradle first; Play refuses a repeated versionCode.
+  android-play:
+    name: Android Google Play build
+    max_build_duration: 60
+    # Not Linux: only the M2 Macs have free minutes.
+    instance_type: mac_mini_m2
+    environment:
+      android_signing:
+        - myfitpod_upload_key
+      groups:
+        # GOOGLE_SERVICES_JSON, GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS
+        - android_release
+      node: 22
+      java: 21
+    scripts:
+      - name: Add Firebase config (kept out of Git)
+        script: |
+          set -e
+          # Without it the app builds fine but push silently never works.
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          node -e 'const c = JSON.parse(require("fs").readFileSync("android/app/google-services.json", "utf8")); if (!c.client.some((x) => x.client_info.android_client_info.package_name === "uk.co.myfitpod.app")) throw new Error("google-services.json is for a different app")'
+      - name: Install npm dependencies
+        script: npm ci
+      - name: Sync Capacitor Android project
+        script: npx cap sync android
+      - name: Build signed bundle
+        script: |
+          set -e
+          cd android
+          bash ./gradlew :app:bundleRelease
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep "jar verified"
+    artifacts:
+      - android/app/build/outputs/bundle/release/app-release.aab
+    publishing:
+      google_play:
+        credentials: $GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS
+        track: production
+        submit_as_draft: true
