@@ -8,15 +8,13 @@ import { VISITS_PER_REWARD, visitCardMessage, type VisitCard } from "@/lib/rewar
 // out).
 export function RewardsHeader({ card }: { card: VisitCard }) {
   return (
-    <Link href="/rewards" prefetch={false} className="mt-4 flex items-center gap-3 rounded-lg border border-white/20 px-4 py-3 hover:bg-white/5">
-      <div className="flex-1">
-        <p className="text-sm font-semibold text-foreground">
-          {card.onCard} of {VISITS_PER_REWARD} visits
-        </p>
-        <VisitStamps filled={card.onCard} dark className="mt-2" />
-        <p className="mt-2 text-sm text-muted-foreground">{visitCardMessage(card)}</p>
-      </div>
-      <ChevronRightIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+    <Link href="/rewards" prefetch={false} className="relative mt-4 flex flex-col items-center rounded-lg border border-white/20 px-10 py-3 text-center hover:bg-white/5">
+      <p className="text-sm font-semibold text-foreground">
+        {card.onCard} of {VISITS_PER_REWARD} visits
+      </p>
+      <VisitStamps filled={card.onCard} dark className="mt-2" />
+      <p className="mt-2 text-sm text-muted-foreground">{visitCardMessage(card)}</p>
+      <ChevronRightIcon className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
     </Link>
   );
 }
