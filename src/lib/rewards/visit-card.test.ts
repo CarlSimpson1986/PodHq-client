@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { visitCard, visitCardMessage } from "./visit-card";
+import { visitCard, visitCardMessage, unlockCountsAsVisit } from "./visit-card";
 
 describe("visitCard", () => {
   it("starts empty", () => {
@@ -32,5 +32,17 @@ describe("visitCardMessage", () => {
   it("counts down, singular at one", () => {
     expect(visitCardMessage(visitCard(4))).toBe("6 more visits for a free session.");
     expect(visitCardMessage(visitCard(9))).toBe("1 more visit for a free session.");
+  });
+});
+
+describe("unlockCountsAsVisit", () => {
+  it("counts the booked room's door", () => {
+    expect(unlockCountsAsVisit("200 OK")).toBe(true);
+    expect(unlockCountsAsVisit("200 OK (via podHQ/PDK)")).toBe(true);
+    expect(unlockCountsAsVisit(null)).toBe(true);
+  });
+
+  it("doesn't count the main door on its own", () => {
+    expect(unlockCountsAsVisit("main door: 200 OK (via podHQ/PDK)")).toBe(false);
   });
 });

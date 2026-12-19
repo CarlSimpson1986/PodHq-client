@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addLondonDays, londonDateString, londonWallTimeToUtc } from "@/lib/london-time";
 import { sendPush } from "@/lib/push/send";
-import { REWARDS_START_DATE, VISITS_PER_REWARD } from "@/lib/rewards/visit-card";
+import { REWARDS_START_DATE, VISITS_PER_REWARD, unlockCountsAsVisit } from "@/lib/rewards/visit-card";
 
 // Visit card payouts (2026-12-17), run by the /api/rewards/award cron.
 // Records one visit per member per London day with a successful unlock
@@ -75,21 +75,22 @@ async function loadEligibility(memberIds: number[]): Promise<Set<number>> {
   return eligible;
 }
 
-/** Successful unlocks since `since`: member and London day. */
+/** Successful room unlocks since `since`: member and London day. */
 async function getVisitDays(since: Date): Promise<Map<number, Set<string>>> {
   const admin = createAdminClient();
   const byMember = new Map<number, Set<string>>();
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await admin
       .from("pod_access_events")
-      .select("id, member_id, attempted_at")
+      .select("id, member_id, attempted_at, kisi_response")
       .eq("success", true)
       .gte("attempted_at", since.toISOString())
       .order("id")
       .range(from, from + PAGE_SIZE - 1);
     if (error) throw new Error(error.message);
     const page = data ?? [];
-    for (const row of page as { member_id: number; attempted_at: string }[]) {
+    for (const row of page as { member_id: number; attempted_at: string; kisi_response: string | null }[]) {
+      if (!unlockCountsAsVisit(row.kisi_response)) continue;
       const day = londonDateString(new Date(row.attempted_at));
       const days = byMember.get(row.member_id) ?? new Set<string>();
       days.add(day);

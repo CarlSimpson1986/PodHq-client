@@ -27,7 +27,7 @@ import { computeHabitStreak } from "@/lib/coach/habit-streak";
 import { computeHabitFollowThrough } from "@/lib/coach/habit-follow-through";
 import { UsersIcon, IdCardIcon, CalendarIcon } from "@/components/icons";
 import { CommunityCard } from "@/components/community-card";
-import { RewardsCard } from "@/components/rewards-card";
+import { RewardsHeader } from "@/components/rewards-card";
 import { getRewardsSummary } from "@/lib/rewards/rewards-summary";
 import { getCommunitySummary } from "@/lib/community";
 
@@ -87,6 +87,7 @@ export default async function HomePage() {
         <div className="mx-auto w-full max-w-md">
           <h1 className="text-2xl font-semibold text-foreground">Hello, {firstName(member.name) ?? "there"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{member.gym}</p>
+          {rewardsSummary.status === "active" && <RewardsHeader card={rewardsSummary.card} />}
         </div>
       </div>
 
@@ -141,8 +142,6 @@ export default async function HomePage() {
           </div>
 
           <CommunityCard id="tour-leaderboard" summary={communitySummary} />
-
-          {rewardsSummary.status === "active" && <RewardsCard card={rewardsSummary.card} />}
 
           <Link
             id="tour-find-professional"
