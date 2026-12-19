@@ -42,7 +42,7 @@ function ensureConfigured(): boolean {
 // var — never committed, same convention as every other secret here.
 let firebaseConfigured = false;
 
-function ensureFirebaseConfigured(): boolean {
+export function ensureFirebaseConfigured(): boolean {
   if (firebaseConfigured) return true;
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!serviceAccountJson) return false;
@@ -52,6 +52,12 @@ function ensureFirebaseConfigured(): boolean {
   }
   firebaseConfigured = true;
   return true;
+}
+
+/** FCM's "this phone is gone, stop trying" errors (uninstalled, or a replaced token). */
+export function isDeadTokenError(error: unknown): boolean {
+  const code = (error as { code?: string } | undefined)?.code;
+  return code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token";
 }
 
 interface SendLegResult {
@@ -123,10 +129,9 @@ async function sendNativePush(
       });
       sentCount += 1;
     } catch (err) {
-      const code = (err as { code?: string }).code;
       // Same "dead endpoint, stop retrying" cleanup as the 404/410 web-push
       // branch above, FCM's equivalent error codes.
-      if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
+      if (isDeadTokenError(err)) {
         await admin.from("push_device_tokens").delete().eq("id", device.id);
       } else {
         lastError = err instanceof Error ? err.message : "Unknown FCM error";

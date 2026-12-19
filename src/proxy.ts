@@ -65,6 +65,7 @@ const PUBLIC_API_EXACT_PATHS = [
   "/api/notifications/win-back",
   "/api/notifications/training-nudge",
   "/api/notifications/trial-messages",
+  "/api/notifications/app-update",
   "/api/rewards/award",
   "/api/health",
   "/api/wearables/sync",

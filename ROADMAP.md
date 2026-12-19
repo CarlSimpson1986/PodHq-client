@@ -75,3 +75,7 @@ Optional lock, off by default (Profile > Security, shown only in app builds with
 ## Fitbit hidden from members — 2026-12-19
 
 Google hasn't verified the app, so its sign-in page shows a warning. Carl: hide Fitbit, keep it for him. `canConnectFitbit` (podHQ admin logins) gates the button, the picker and `/api/wearables/fitbit/connect`; existing connections keep syncing. Trial banner and recovery card no longer mention Fitbit. To reopen, return true there. **Not verified** signed in.
+
+## Update banner + Android update push, Android 1.3.0 — 2026-12-19
+
+Home's `AppUpdateBanner` (apps only): iPhone compares with Apple's public listing; Android 1.3.0+ asks Google Play (`@capawesome/capacitor-app-update`); older Android compares with the last version announced in podHQ Admin. Push: Admin queues `app_update_notices` (`0126`), cron `/api/notifications/app-update` sends once per version, Android only. **iPhone has no push** (needs APNs, Firebase, a new build). Bump iOS `MARKETING_VERSION` (still 1.0) next build. **Not verified:** on a phone; a real send.

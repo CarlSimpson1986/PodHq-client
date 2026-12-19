@@ -10,6 +10,7 @@ import {
   getPodResourceById,
   isAccessComplete,
 } from "@/lib/data/member";
+import { AppUpdateBanner } from "@/components/app-update-banner";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { BottomNav } from "@/components/bottom-nav";
 import { firstName } from "@/lib/names";
@@ -93,6 +94,8 @@ export default async function HomePage() {
 
       <div className="flex-1 space-y-4 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md space-y-4">
+          <AppUpdateBanner />
+
           <AICoachSection state={coachState} offerTrial={!isTrialBlockedForMember(member.gym, member)} />
 
           {showTodaysMission && (
