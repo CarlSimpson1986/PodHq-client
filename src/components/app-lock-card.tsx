@@ -2,13 +2,13 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { checkItsYou, isAppLockSupported, phoneHasScreenLock, recordUnlocked } from "@/lib/app-lock/native";
+import { isAppLockSupported } from "@/lib/app-lock/native";
+import { setAppLock } from "@/lib/app-lock/switch";
 
 const NOOP_SUBSCRIBE = () => () => {};
 
 // Profile's on/off switch for the app lock. Only shows in app versions
-// that have it. Both directions need the phone check, so someone holding
-// an unlocked phone can't simply turn it off.
+// that have it.
 export function AppLockCard({ initialEnabled }: { initialEnabled: boolean }) {
   const router = useRouter();
   const supported = useSyncExternalStore(NOOP_SUBSCRIBE, isAppLockSupported, () => false);
@@ -22,37 +22,12 @@ export function AppLockCard({ initialEnabled }: { initialEnabled: boolean }) {
     const next = !enabled;
     setSaving(true);
     setError(null);
-    try {
-      if (await phoneHasScreenLock()) {
-        const result = await checkItsYou(next ? "Turn on app lock" : "Turn off app lock");
-        if (result === "cancelled") return;
-        if (result === "failed") {
-          setError("That didn't work. Try again.");
-          return;
-        }
-      } else if (next) {
-        setError("Set up a screen lock in your phone's settings first, then come back.");
-        return;
-      }
-      const res = await fetch("/api/app-lock", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: next }),
-      });
-      const body = await res.json();
-      if (body.status !== "ok") {
-        setError(body.message ?? "Something went wrong. Try again.");
-        return;
-      }
-      // Before the refresh mounts the gate, or it would ask again at once.
-      if (next) recordUnlocked();
-      setEnabled(next);
-      router.refresh();
-    } catch {
-      setError("Something went wrong. Try again.");
-    } finally {
-      setSaving(false);
-    }
+    const result = await setAppLock(next);
+    setSaving(false);
+    if (result.status === "error") setError(result.message);
+    if (result.status !== "ok") return;
+    setEnabled(next);
+    router.refresh();
   }
 
   return (

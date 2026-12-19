@@ -27,12 +27,32 @@ export type GymName = (typeof GYM_NAMES)[number];
 // Members can join, browse and buy (pre-sales) but not book or
 // waitlist. Purchases only go through once the gym's own Stripe is
 // connected, so pre-sale money never lands on the platform account
-// (see paymentsBlockedForGym in src/lib/data/stripe-config.ts). On
-// opening day, remove the gym from this list and push.
-export const OPENING_SOON_GYMS: readonly GymName[] = ["Croydon"];
+// (see paymentsBlockedForGym in src/lib/data/stripe-config.ts). The
+// gym opens by itself at the time given here (null = no date set yet), so
+// nobody has to push on the day; the entry can be tidied away afterwards.
+export const OPENING_SOON_GYMS: Partial<Record<GymName, string | null>> = {
+  // Midnight at the start of Monday 21 December, UK time (Carl, 2026-12-19).
+  Croydon: "2026-12-21T00:00:00Z",
+};
 
-export function isOpeningSoon(gym: string): boolean {
-  return (OPENING_SOON_GYMS as readonly string[]).includes(gym);
+export function isOpeningSoon(gym: string, now: Date = new Date()): boolean {
+  if (!Object.hasOwn(OPENING_SOON_GYMS, gym)) return false;
+  const opensAt = OPENING_SOON_GYMS[gym as GymName];
+  return !opensAt || now.getTime() < new Date(opensAt).getTime();
+}
+
+/** "Monday 21 December", or null if the gym has no opening date set. */
+export function openingDateLabel(gym: string): string | null {
+  const opensAt = Object.hasOwn(OPENING_SOON_GYMS, gym) ? OPENING_SOON_GYMS[gym as GymName] : null;
+  if (!opensAt) return null;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).formatToParts(new Date(opensAt));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${get("weekday")} ${get("day")} ${get("month")}`;
 }
 
 // Gyms with no GymFlow feed: every sale goes through the app, so the
@@ -49,8 +69,8 @@ export function isAppOnlyGym(gym: string): boolean {
 // Booking/waitlist gate: an opening-soon gym is closed to bookings
 // unless staff gave this member early access in podHq (0113). Only
 // booking uses this; purchases keep their own Stripe check.
-export function isBookingBlockedForMember(gym: string, member: { early_access: boolean }): boolean {
-  return isOpeningSoon(gym) && !member.early_access;
+export function isBookingBlockedForMember(gym: string, member: { early_access: boolean }, now: Date = new Date()): boolean {
+  return isOpeningSoon(gym, now) && !member.early_access;
 }
 
 // Pod Coach trial gate (Carl, 2026-12-14): same rule as booking. The trial

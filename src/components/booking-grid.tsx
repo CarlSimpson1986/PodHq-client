@@ -10,7 +10,7 @@ import { isWithinUnlockWindow } from "@/lib/unlock-window";
 import { BottomNav } from "@/components/bottom-nav";
 import { PodAssistBubble } from "@/components/pod-assist-bubble";
 import { TourContinuation } from "@/components/tour-continuation";
-import { GYM_NAMES } from "@/lib/gym";
+import { GYM_NAMES, openingDateLabel } from "@/lib/gym";
 
 // Slots for a day at the resource's own duration — a 60-minute resource
 // gets 24 hourly slots (00:00, 01:00, ...), a 30-minute one gets 48
@@ -396,7 +396,7 @@ export function BookingGrid({
           <div id="tour-book-slots" data-opening-soon="true" className="mx-auto w-full max-w-md card-light space-y-2 p-6 text-center">
             {purchaseSuccess && <p className="text-sm text-success">Payment received — credits added.</p>}
             {membershipSuccess && <p className="text-sm text-success">Membership active — welcome aboard.</p>}
-            <p className="text-base font-semibold">{gym} opens soon</p>
+            <p className="text-base font-semibold">{gym} opens {openingDateLabel(gym) ? `on ${openingDateLabel(gym)}` : "soon"}</p>
             <p className="text-sm text-card-light-muted">
               Booking opens on launch day. You can already buy credits or a membership, and they&apos;ll be ready when the doors open.
             </p>

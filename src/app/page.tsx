@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createSessionClient } from "@/lib/supabase/server";
@@ -10,7 +11,9 @@ import {
   getPodResourceById,
   isAccessComplete,
 } from "@/lib/data/member";
+import { AppLockPrompt } from "@/components/app-lock-prompt";
 import { AppUpdateBanner } from "@/components/app-update-banner";
+import { APP_LOCK_COOKIE } from "@/lib/app-lock/state";
 import { NoMemberProfile } from "@/components/no-member-profile";
 import { BottomNav } from "@/components/bottom-nav";
 import { firstName } from "@/lib/names";
@@ -62,6 +65,7 @@ export default async function HomePage() {
     ? (resources.find((r) => r.id === upcomingBooking.resource_id) ?? (await getPodResourceById(upcomingBooking.resource_id)))
     : null;
 
+  const appLockOn = (await cookies()).has(APP_LOCK_COOKIE);
   const coachState = getCoachHomeState(member, membership);
   const showTodaysMission = coachState.kind === "trial_active" || coachState.kind === "subscriber";
 
@@ -95,6 +99,9 @@ export default async function HomePage() {
       <div className="flex-1 space-y-4 px-6 pb-10 pt-8">
         <div className="mx-auto w-full max-w-md space-y-4">
           <AppUpdateBanner />
+
+          {/* Not during a new member's guided tour, which covers this page. */}
+          {!appLockOn && member.tour_completed_at !== null && <AppLockPrompt />}
 
           <AICoachSection state={coachState} offerTrial={!isTrialBlockedForMember(member.gym, member)} />
 

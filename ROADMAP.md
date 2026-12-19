@@ -79,6 +79,6 @@ Google hasn't verified the app, so its sign-in page shows a warning. Carl: hide 
 
 Home's `AppUpdateBanner` (apps only): iPhone compares with Apple's public listing; Android 1.3.0+ asks Google Play (`@capawesome/capacitor-app-update`); older Android compares with the last version announced in podHQ Admin. Push: Admin queues `app_update_notices` (`0126`), cron `/api/notifications/app-update` sends once per version, Android only. **iPhone has no push** (needs APNs, Firebase, a new build). Bump iOS `MARKETING_VERSION` (still 1.0) next build. **Not verified:** on a phone; a real send. Codemagic `android-play` uploads a draft to Play; not run yet.
 
-## PT packs only for PTs — 2026-12-19
+## 2026-12-19
 
-`trainer_only` packs show and sell only to `is_trainer` members. podHq history #95.
+PT packs (`trainer_only`) only for `is_trainer` members (podHq #95). Croydon auto-opens 21 Dec; Home app-lock question (#96).
