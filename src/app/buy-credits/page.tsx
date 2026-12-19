@@ -1,6 +1,7 @@
 import { createSessionClient } from "@/lib/supabase/server";
 import { getMemberByAuthUserId, getActiveMembership } from "@/lib/data/member";
 import { getCreditPackages, getClaimedOneTimeItemIds } from "@/lib/data/catalog";
+import { canBuyPackage } from "@/lib/credit-packages";
 import { isGymName } from "@/lib/guest-gym";
 import { BuyCreditsList } from "@/components/buy-credits-list";
 import { GuestGymPicker } from "@/components/guest-gym-picker";
@@ -11,6 +12,20 @@ import { RedeemVoucherForm } from "@/components/redeem-voucher-form";
 import { ShopBackLink } from "@/components/shop-back-link";
 import { BottomNav } from "@/components/bottom-nav";
 import { resolveGuestGym } from "@/lib/guest-gym-server";
+
+// PT packs are hidden until staff mark someone as a PT (2026-12-19), so
+// this is how a trainer finds out they exist. Same address as the terms.
+function TrainerNote() {
+  return (
+    <p className="mt-4 text-sm text-card-light-muted">
+      Are you a personal trainer? Email{" "}
+      <a href="mailto:hello@myfitpod.co.uk" className="underline">
+        hello@myfitpod.co.uk
+      </a>{" "}
+      to get set up.
+    </p>
+  );
+}
 
 export default async function BuyCreditsPage({ searchParams }: { searchParams: Promise<{ gym?: string }> }) {
   const session = await createSessionClient();
@@ -25,7 +40,7 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
   if (!user) {
     const params = await searchParams;
     const gym = await resolveGuestGym(params.gym);
-    const creditPackages = gym ? await getCreditPackages(gym) : [];
+    const creditPackages = gym ? (await getCreditPackages(gym)).filter((pkg) => canBuyPackage(pkg, false)) : [];
     return (
       <main className="flex min-h-full flex-1 flex-col">
         <PageHero title="Credit packs" subtitle="Top up to book pod sessions." />
@@ -44,6 +59,7 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
                 guest
               />
             )}
+            {gym !== null && <TrainerNote />}
           </div>
         </div>
       </main>
@@ -65,11 +81,13 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
   const params = await searchParams;
   const gym = params.gym && isGymName(params.gym) ? params.gym : member.gym;
 
-  const [creditPackages, claimedItemIds, membership] = await Promise.all([
+  const [allPackages, claimedItemIds, membership] = await Promise.all([
     getCreditPackages(gym),
     getClaimedOneTimeItemIds(member.id),
     getActiveMembership(member.id),
   ]);
+
+  const creditPackages = allPackages.filter((pkg) => canBuyPackage(pkg, member.is_trainer));
 
   // Subscriber top-up discount (2026-08-26): whether *this member* is
   // eligible in principle — a founding member's own 20% discount already
@@ -101,6 +119,7 @@ export default async function BuyCreditsPage({ searchParams }: { searchParams: P
               foundingMember={member.founding_member}
               gym={gym === member.gym ? undefined : gym}
             />
+            {!member.is_trainer && <TrainerNote />}
           </div>
           <div className="card-light p-6">
             <RedeemVoucherForm />

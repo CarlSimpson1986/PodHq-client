@@ -4,6 +4,7 @@ import { getMemberByAuthUserId, getActiveMembership } from "@/lib/data/member";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getGymStripeContext, paymentsBlockedForGym, PAYMENTS_NOT_OPEN_MESSAGE } from "@/lib/data/stripe-config";
 import { getCreditPackageById, hasMemberClaimedItem } from "@/lib/data/catalog";
+import { canBuyPackage } from "@/lib/credit-packages";
 import { findApplicablePromoCode, redeemPromoCode, applyDiscount } from "@/lib/data/promo-codes";
 import { checkoutSchema } from "@/lib/validation/checkout";
 import { GYM_NAMES } from "@/lib/gym";
@@ -62,6 +63,10 @@ export async function POST(request: NextRequest) {
   const pkg = await getCreditPackageById(gym, parsed.data.packageId);
   if (!pkg) {
     return NextResponse.json({ status: "error", message: "Unknown credit package." }, { status: 400 });
+  }
+
+  if (!canBuyPackage(pkg, member.is_trainer)) {
+    return NextResponse.json({ status: "error", message: "This pack is for personal trainers only." }, { status: 403 });
   }
 
   // Self-service only — staff can still sell/grant this again via podHq

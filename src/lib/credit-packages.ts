@@ -25,4 +25,11 @@ export interface CreditPackage {
   creditTypeSecondary: string | null;
   // Founding Member price for this pack; null = legacy 20% off. podHq 0111.
   foundingPriceGBP: number | null;
+  // Shown and sold only to members marked as a PT in podHQ. podHq 0128.
+  trainerOnly: boolean;
+}
+
+/** PT packs only for PTs. Signed-out visitors count as not a PT. */
+export function canBuyPackage(pkg: Pick<CreditPackage, "trainerOnly">, isTrainer: boolean): boolean {
+  return isTrainer || !pkg.trainerOnly;
 }

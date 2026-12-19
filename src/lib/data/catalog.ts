@@ -17,7 +17,7 @@ export async function getCreditPackages(gym: string): Promise<CreditPackage[]> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("catalog_items")
-    .select("id, item_id, name, label, credits, credit_type, credits_secondary, credit_type_secondary, price_gbp, founding_price_gbp, one_time_per_member, network_eligible")
+    .select("id, item_id, name, label, credits, credit_type, credits_secondary, credit_type_secondary, price_gbp, founding_price_gbp, one_time_per_member, network_eligible, trainer_only")
     .eq("gym", gym)
     .eq("type", "credit_pack")
     .eq("enabled", true)
@@ -34,6 +34,7 @@ export async function getCreditPackages(gym: string): Promise<CreditPackage[]> {
     priceGBP: row.price_gbp,
     oneTimePerMember: row.one_time_per_member,
     networkEligible: row.network_eligible,
+    trainerOnly: row.trainer_only,
     creditsSecondary: row.credits_secondary,
     creditTypeSecondary: row.credit_type_secondary,
     foundingPriceGBP: row.founding_price_gbp === null ? null : Number(row.founding_price_gbp),

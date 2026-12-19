@@ -29,6 +29,9 @@ export interface Member {
   // and waitlist at a gym still in OPENING_SOON_GYMS, e.g. the owner
   // testing before launch. See podHq's 0113_member_early_access.sql.
   early_access: boolean;
+  // Staff-granted in podHq once their insurance is checked: lets this
+  // member see and buy PT packs. See podHq's 0128_trainer_only_packs.sql.
+  is_trainer: boolean;
   // Set once the home-screen guided tour (driver.js) has been shown —
   // null means "never seen it", so it auto-launches once per member
   // regardless of device, then stays off. See 0045_member_tour.sql.

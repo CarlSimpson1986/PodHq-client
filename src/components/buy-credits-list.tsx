@@ -78,8 +78,8 @@ export function BuyCreditsList({
       {isSubscriber && packages.some((pkg) => pkg.networkEligible) && (
         <p className="rounded-lg bg-accent/10 px-3 py-2 text-xs text-card-light-foreground">
           As a member, gym-session credit you buy now is 10% off and works at <strong>any gym</strong> — not just your
-          own — unlike your monthly membership credits, which stay at your home gym. PT and Recovery Room packs aren&apos;t
-          included.
+          own — unlike your monthly membership credits, which stay at your home gym.{" "}
+          {packages.some((pkg) => pkg.trainerOnly) ? "PT and Recovery Room" : "Recovery Room"} packs aren&apos;t included.
         </p>
       )}
       {error && <p className="text-sm text-danger">{error}</p>}
