@@ -71,3 +71,7 @@ Logout is now `scope: "local"`. Webhook records live Connect sales for `APP_ONLY
 ## App lock, Android 1.2.0 — 2026-12-19
 
 Optional lock, off by default (Profile > Security, shown only in app builds with the plugin): the phone's own face, fingerprint or PIN on a fresh open and after 5 minutes away (Carl: keep 5). `@aparajita/capacitor-biometric-auth`; we never see the PIN. `AppLockGate` in the root layout covers signed-in pages from the server's HTML when the httpOnly `mfp-app-lock` cookie is set (`/api/app-lock`, per phone, nothing in the DB). "Sign out instead" turns the lock off. Timing rules in `lib/app-lock/state.ts`, tested. `MainActivity` now saves cookies on pause: closing the app within ~30s of a change lost them. iOS has `NSFaceIDUsageDescription`. Verified on the emulator: PIN, fingerprint, wrong PIN/finger, cancel, relock, sign-out. vitest 334. **Not verified:** the Profile switch signed in, a real phone, iPhone.
+
+## Fitbit hidden from members — 2026-12-19
+
+Google hasn't verified the app, so its sign-in page shows a warning. Carl: hide Fitbit, keep it for him. `canConnectFitbit` (podHQ admin logins) gates the button, the picker and `/api/wearables/fitbit/connect`; existing connections keep syncing. Trial banner and recovery card no longer mention Fitbit. To reopen, return true there. **Not verified** signed in.

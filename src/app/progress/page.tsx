@@ -16,6 +16,7 @@ import { PageHero } from "@/components/page-hero";
 import { MemberBottomNav } from "@/components/member-bottom-nav";
 import { PodCoachBubble } from "@/components/pod-coach-bubble";
 import { WearableConnectionCard } from "@/components/wearable-connection-card";
+import { canConnectFitbit } from "@/lib/wearables/fitbit-access";
 import { RecoveryStatusCard } from "@/components/recovery-status-card";
 import { StepGauge } from "@/components/step-gauge";
 import { HealthMetricCard } from "@/components/health-metric-card";
@@ -61,7 +62,7 @@ export default async function ProgressPage() {
   }
 
   const wearableConnection = await getWearableConnection(member.id);
-  const [wearableSnapshot, recentSnapshots, recoveryStatus, measurementHistory, ytdVolumeKg, lastCheckIn, conversation] =
+  const [wearableSnapshot, recentSnapshots, recoveryStatus, measurementHistory, ytdVolumeKg, lastCheckIn, conversation, fitbitAvailable] =
     await Promise.all([
       wearableConnection ? getLatestWearableSnapshot(member.id) : Promise.resolve(null),
       wearableConnection ? getRecentWearableSnapshots(member.id, TREND_FETCH_DAYS) : Promise.resolve([]),
@@ -70,6 +71,7 @@ export default async function ProgressPage() {
       getYearToDateVolumeKg(member.id),
       getLastCheckIn(member.id),
       getCoachConversation(member.id),
+      canConnectFitbit(user.id),
     ]);
   const checkInState = getCheckInDueState(coachProfile, lastCheckIn, new Date());
 
@@ -113,6 +115,7 @@ export default async function ProgressPage() {
                   connected={!!wearableConnection}
                   provider={wearableConnection?.provider ?? null}
                   lastSyncedDate={wearableSnapshot?.recordedDate ?? null}
+                  fitbitAvailable={fitbitAvailable}
                 />
               </Suspense>
             </div>

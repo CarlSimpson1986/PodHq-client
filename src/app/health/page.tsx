@@ -10,6 +10,7 @@ import { PageHero } from "@/components/page-hero";
 import { BottomNav } from "@/components/bottom-nav";
 import { PodAssistBubble } from "@/components/pod-assist-bubble";
 import { WearableConnectionCard } from "@/components/wearable-connection-card";
+import { canConnectFitbit } from "@/lib/wearables/fitbit-access";
 import { RecoveryStatusCard } from "@/components/recovery-status-card";
 import { StepGauge } from "@/components/step-gauge";
 import { HealthMetricCard } from "@/components/health-metric-card";
@@ -86,10 +87,11 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   }
 
   const wearableConnection = await getWearableConnection(member.id);
-  const [wearableSnapshot, recentSnapshots, recoveryStatus] = await Promise.all([
+  const [wearableSnapshot, recentSnapshots, recoveryStatus, fitbitAvailable] = await Promise.all([
     wearableConnection ? getLatestWearableSnapshot(member.id) : Promise.resolve(null),
     wearableConnection ? getRecentWearableSnapshots(member.id, TREND_FETCH_DAYS) : Promise.resolve([]),
     getRecoveryStatus(member.id),
+    canConnectFitbit(user.id),
   ]);
 
   // getRecentWearableSnapshots excludes today by construction (see its
@@ -136,6 +138,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
                   connected={!!wearableConnection}
                   provider={wearableConnection?.provider ?? null}
                   lastSyncedDate={wearableSnapshot?.recordedDate ?? null}
+                  fitbitAvailable={fitbitAvailable}
                 />
               </Suspense>
             </div>

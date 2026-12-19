@@ -98,10 +98,13 @@ export function WearableConnectionCard({
   connected,
   provider,
   lastSyncedDate,
+  fitbitAvailable,
 }: {
   connected: boolean;
   provider: WearableProvider | null;
   lastSyncedDate: string | null;
+  /** Whether this login may start a Fitbit sign-in (fitbit-access.ts). */
+  fitbitAvailable: boolean;
 }) {
   const router = useRouter();
   const [disconnecting, setDisconnecting] = useState(false);
@@ -293,7 +296,9 @@ export function WearableConnectionCard({
       <div className="mt-4">
         <p className="text-sm font-semibold">What do you wear?</p>
         <div className="mt-2 space-y-2">
-          {brandsForPlatform(platform).map((brand) => (
+          {brandsForPlatform(platform)
+            .filter((brand) => fitbitAvailable || brand.id !== "google_health")
+            .map((brand) => (
             <button
               key={brand.id}
               type="button"
@@ -366,6 +371,9 @@ export function WearableConnectionCard({
           </p>
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           {!onDeviceHealthAvailable || !platform ? (
+            !fitbitAvailable ? (
+              <p className="mt-3 text-sm text-card-light-muted">Connect your watch in the My Fit Pod app on your phone.</p>
+            ) : (
             <>
               <a
                 href={FITBIT_CONNECT_PATH}
@@ -385,6 +393,7 @@ export function WearableConnectionCard({
                 Other watches connect in the My Fit Pod app on your phone.
               </p>
             </>
+            )
           ) : setupStage === "closed" ? (
             <button type="button" onClick={() => setSetupStage("pick")} className={`${buttonClass} mt-4`}>
               Connect your watch

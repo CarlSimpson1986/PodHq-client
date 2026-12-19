@@ -10,7 +10,7 @@ const OUTCOMES = [
   "A fully personalised coaching journey — tailored nutrition and training built around you",
   "Real accountability, not just an app you forget to open",
   "Dramatically increases your chances of actually getting the results you want",
-  "Syncs with your wearable — Fitbit, Health Connect, and more",
+  "Syncs with your watch through Health Connect or Apple Health",
 ];
 
 // State 1's trial pitch (brief §7). Copy updated 2026-09-02 twice same
